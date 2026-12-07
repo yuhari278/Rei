@@ -46,6 +46,7 @@ dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:innertube"))
     implementation(project(":core:player"))
+    implementation(project(":core:stream"))
     implementation(project(":feature:home"))
     implementation(project(":feature:search"))
     implementation(project(":feature:library"))
@@ -60,4 +61,5 @@ dependencies {
     implementation(libs.koin.android)
     implementation(libs.koin.androidx.compose)
     implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
 }

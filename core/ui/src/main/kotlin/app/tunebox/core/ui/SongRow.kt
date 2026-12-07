@@ -1,0 +1,75 @@
+package app.tunebox.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.tunebox.core.innertube.resizedThumbnail
+import app.tunebox.core.model.Song
+import coil3.compose.AsyncImage
+
+@Composable
+fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(url = song.thumbnailUrl, size = 52.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                song.subtitle(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Square album art with rounded corners; a plain tile while it loads or if there's none. */
+@Composable
+fun Artwork(url: String?, size: Dp, modifier: Modifier = Modifier) {
+    val px = (size.value * 3).toInt().coerceAtMost(544)
+    AsyncImage(
+        model = url?.let { resizedThumbnail(it, px) },
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    )
+}
+
+private fun Song.subtitle(): String = buildList {
+    add(artists.joinToString(", ") { it.name })
+    album?.let { add(it.title) }
+    durationMs?.let { add(formatDuration(it)) }
+}.filter { it.isNotBlank() }.joinToString(" • ")
+
+fun formatDuration(millis: Long): String {
+    val seconds = millis / 1000
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
