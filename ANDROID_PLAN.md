@@ -107,6 +107,18 @@ Play tap ─▶ MediaController ─▶ MediaLibraryService ─▶ ExoPlayer
 - GitHub Actions: build, lint, unit tests, and a signed release APK on tag.
 - Choose an app name and icon that don't use YouTube's name or logo (trademark).
 
+**Spike result (2026-12-07, desktop JVM, home network, anonymous):** run with
+`./gradlew :tools:spike:run` (or `--args="VIDEO_ID …"`).
+
+| Resolver | Songs and music videos | Resolve time | Notes |
+|---|---|---|---|
+| visionOS (direct) | ✅ all | ~100 ms | Opus ~130 kbps; past 1 MiB and seeks OK |
+| visionOS HLS | ✅ all | ~200 ms | AAC segments; fallback for the 1 MiB cut-off |
+| NewPipe Extractor v0.27.1 | ✅ all | ~1 s | Opus 160 kbps |
+| Any, age-restricted | ❌ LOGIN_REQUIRED | – | Needs sign-in (Phase 5), same as ytm-rs |
+
+Chain order: visionOS → visionOS HLS → NewPipe. Still to verify on a real device/network.
+
 ### Phase 1 — Anonymous MVP (≈3–4 weeks)
 - Home feed, search (with suggestions), album, artist and playlist pages
 - Playback: background service, notification, lock screen, Bluetooth controls

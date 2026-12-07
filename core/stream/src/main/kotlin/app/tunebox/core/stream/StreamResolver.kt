@@ -25,7 +25,10 @@ interface StreamResolver {
 data class ResolvedStream(
     val url: String,
     val mimeType: String,
+    /** Bits per second. */
     val bitrate: Int? = null,
+    /** Bytes, for a single file. */
+    val contentLength: Long? = null,
     val expiresAtMillis: Long? = null,
     /** An HLS playlist rather than a single file. */
     val isHls: Boolean = false,

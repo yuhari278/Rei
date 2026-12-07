@@ -17,6 +17,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NewPipe Extractor is published only through JitPack.
+        maven("https://jitpack.io") {
+            content { includeGroupByRegex("com\\.github\\..*") }
+        }
     }
 }
 
@@ -33,4 +37,5 @@ include(
     ":feature:home",
     ":feature:search",
     ":feature:library",
+    ":tools:spike",
 )
