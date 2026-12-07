@@ -10,5 +10,6 @@ dependencies {
     api(project(":core:model"))
     implementation(project(":core:innertube"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.androidx.datastore.preferences)
     // Phase 1: Room for history, likes and local playlists.
 }

@@ -35,7 +35,10 @@ include(
     ":core:player",
     ":core:ui",
     ":feature:home",
+    ":feature:collection",
     ":feature:search",
     ":feature:library",
+    ":feature:nowplaying",
+    ":feature:settings",
     ":tools:spike",
 )

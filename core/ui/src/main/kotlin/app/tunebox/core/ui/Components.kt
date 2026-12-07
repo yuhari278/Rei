@@ -45,8 +45,9 @@ fun MiniPlayer(
     artworkUrl: String? = null,
     isLoading: Boolean = false,
     error: String? = null,
+    onClick: () -> Unit = {},
 ) {
-    Surface(tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

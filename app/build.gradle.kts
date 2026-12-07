@@ -48,8 +48,11 @@ dependencies {
     implementation(project(":core:player"))
     implementation(project(":core:stream"))
     implementation(project(":feature:home"))
+    implementation(project(":feature:collection"))
     implementation(project(":feature:search"))
     implementation(project(":feature:library"))
+    implementation(project(":feature:nowplaying"))
+    implementation(project(":feature:settings"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

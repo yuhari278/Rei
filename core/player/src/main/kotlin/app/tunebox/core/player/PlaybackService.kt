@@ -1,24 +1,39 @@
 package app.tunebox.core.player
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import app.tunebox.core.data.CacheSettings
+import app.tunebox.core.data.Settings
 import app.tunebox.core.stream.PlayerClient
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
 
@@ -32,18 +47,57 @@ import org.koin.android.ext.android.inject
 class PlaybackService : MediaLibraryService() {
     private val http: OkHttpClient by inject()
     private val streams: StreamUrlCache by inject()
+    private val songCache: SongCache by inject()
+    private val settings: Settings by inject()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: MediaLibrarySession? = null
+    private lateinit var prebufferer: Prebufferer
+
+    @Volatile
+    private var cacheSettings = CacheSettings()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val network = OkHttpDataSource.Factory(http).setUserAgent(PlayerClient.VISION_OS.userAgent)
+        val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val network = OkHttpDataSource.Factory(http)
+            .setUserAgent(PlayerClient.VISION_OS.userAgent)
+            .setTransferListener(if (debug) NetworkTimingLogger() else null)
         val resolving = ResolvingDataSource.Factory(network) { spec ->
             val videoId = StreamUrlCache.videoIdOf(spec.uri) ?: return@Factory spec
             spec.withUri(Uri.parse(streams.get(videoId).url))
         }
+        // Range requests: googlevideo throttles open-ended ones to ~2x the audio bitrate.
+        val streaming = ChunkedDataSource.Factory(resolving)
+        // Songs are read through the disk cache, so a song played before (or downloaded
+        // ahead) starts without touching the network. With the cache off, stream directly.
+        val cached = CacheDataSource.Factory()
+            .setCache(songCache.cache)
+            .setCacheKeyFactory(SongCache.keyFactory)
+            .setUpstreamDataSourceFactory(streaming)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val dataSources = DataSource.Factory {
+            if (cacheSettings.enabled) cached.createDataSource() else streaming.createDataSource()
+        }
+        prebufferer = Prebufferer(cached, songCache, scope)
+        // Start after 1 s of audio instead of the default 2.5 s, so music starts sooner.
+        // Buffer whole songs (a few MB of audio; ExoPlayer's ~13 MB audio cap still
+        // applies): a song that's fully loaded survives network drops, and once it is,
+        // the network is free for downloading the next songs ahead. The 15 minutes would
+        // also take in the next few songs; CurrentSongLoadControl stops at this one.
+        val loadControl = CurrentSongLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    /* minBufferMs = */ 15 * 60_000,
+                    /* maxBufferMs = */ 15 * 60_000,
+                    /* bufferForPlaybackMs = */ 1_000,
+                    /* bufferForPlaybackAfterRebufferMs = */ 2_000,
+                )
+                .build(),
+        )
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -53,7 +107,78 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+        if (debug) {
+            player.addAnalyticsListener(EventLogger("TuneboxPlayer"))
+        }
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
+                    prefetchNext(player)
+                }
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_IS_LOADING_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                    )
+                ) {
+                    prebuffer(player)
+                }
+            }
+        })
+        scope.launch {
+            settings.cache.collect {
+                cacheSettings = it
+                songCache.setMaxBytes(it.maxMegabytes * 1024L * 1024L)
+                prebuffer(player)
+            }
+        }
         session = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
+    }
+
+    /** Resolve the next song's URL early: cheap, and saves ~200 ms when the cache misses. */
+    private fun prefetchNext(player: Player) {
+        val next = player.nextMediaItemIndex
+        if (next != C.INDEX_UNSET) streams.prefetch(player.getMediaItemAt(next).mediaId)
+    }
+
+    /**
+     * Download the next songs in play order (shuffle and repeat included). Waits while the
+     * player is loading, so the song being played never shares the network with them.
+     */
+    private fun prebuffer(player: Player) {
+        val settings = cacheSettings
+        // Buffering: the song that's starting hasn't begun loading yet, so wait for it too.
+        val busy = player.isLoading || player.playbackState == Player.STATE_BUFFERING
+        if (!settings.enabled || (settings.wifiOnly && isMetered()) || busy) {
+            prebufferer.stop()
+            return
+        }
+        prebufferer.update(upcomingSongs(player, settings.prebufferCount))
+    }
+
+    private fun upcomingSongs(player: Player, count: Int): List<String> {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val current = player.currentMediaItemIndex
+        // Repeat-one would return the same song forever; look past it as if repeat were off.
+        val repeatMode = if (player.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else player.repeatMode
+        val ids = LinkedHashSet<String>()
+        var index = current
+        repeat(count) {
+            index = timeline.getNextWindowIndex(index, repeatMode, player.shuffleModeEnabled)
+            if (index == C.INDEX_UNSET || index == current) return ids.toList()
+            ids += player.getMediaItemAt(index).mediaId
+        }
+        return ids.toList()
+    }
+
+    private fun isMetered(): Boolean {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return true
+        return !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -67,6 +192,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        prebufferer.stop()
+        scope.cancel()
         session?.run {
             player.release()
             release()

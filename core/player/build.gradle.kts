@@ -10,6 +10,7 @@ dependencies {
     api(project(":core:model"))
     implementation(project(":core:stream"))
     implementation(project(":core:innertube"))
+    implementation(project(":core:data"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
     api(libs.media3.session)

@@ -1,5 +1,6 @@
 package app.tunebox.core.innertube
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -13,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.URLEncoder
 
 /**
  * YouTube Music's InnerTube API, called the way music.youtube.com calls it (the `WEB_REMIX`
@@ -22,8 +24,18 @@ import java.io.IOException
 class InnerTubeClient(
     private val http: OkHttpClient,
     private val json: Json,
-    private val locale: Locale = Locale(),
+    /** Read on every request, so a region change in Settings applies right away. */
+    private val locale: suspend () -> Locale = { Locale() },
+    /**
+     * The anonymous visitor ID. Without it YouTube Music returns a cut-down home feed
+     * (two shelves and no "more").
+     */
+    private val visitorId: (suspend () -> String)? = null,
 ) {
+    /**
+     * [hl] stays English on purpose: the parsers recognise labels like "Song" and "Single".
+     * [gl] (the country) decides what's on Home, the charts and search ranking.
+     */
     data class Locale(val hl: String = "en", val gl: String = "US")
 
     suspend fun search(query: String, params: String? = null): JsonObject =
@@ -32,16 +44,32 @@ class InnerTubeClient(
             if (params != null) put("params", params)
         }
 
+    /** What music.youtube.com shows under the search box while typing. */
+    suspend fun searchSuggestions(input: String): JsonObject =
+        post("music/get_search_suggestions") { put("input", input) }
+
     suspend fun browse(browseId: String, params: String? = null): JsonObject =
         post("browse") {
             put("browseId", browseId)
             if (params != null) put("params", params)
         }
 
+    /** The next page of a section list (Home shelves), from its `nextContinuationData`. */
+    suspend fun browseContinuation(token: String): JsonObject {
+        val encoded = URLEncoder.encode(token, "UTF-8")
+        return post("browse", query = "&ctoken=$encoded&continuation=$encoded&type=next") {}
+    }
+
+    /** The next page from a `continuationItemRenderer` (playlists past 100 songs). */
+    suspend fun browseContinuationCommand(token: String): JsonObject =
+        post("browse") { put("continuation", token) }
+
     private suspend fun post(
         endpoint: String,
+        query: String = "",
         fields: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
     ): JsonObject {
+        val locale = locale()
         val body = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
@@ -53,10 +81,19 @@ class InnerTubeClient(
             }
             fields()
         }
+        // A failed visitor lookup shouldn't fail the request; it just gets fewer results.
+        val visitor = try {
+            visitorId?.invoke()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         val request = Request.Builder()
-            .url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false")
+            .url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false$query")
             .header("Origin", ORIGIN)
             .header("X-Origin", ORIGIN)
+            .apply { if (visitor != null) header("X-Goog-Visitor-Id", visitor) }
             .post(body.toString().toRequestBody(JSON_TYPE))
             .build()
         return withContext(Dispatchers.IO) {

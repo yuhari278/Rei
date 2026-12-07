@@ -49,4 +49,25 @@ class SearchParserTest {
     fun resizesThumbnails() {
         assertEquals("https://x/a=w544-h544-l90-rj", resizedThumbnail("https://x/a=w60-h60-l90-rj", 544))
     }
+
+    // Real suggestions while typing "minami", saved 2026-12-07.
+    private val suggestionsResponse = Json.parseToJsonElement(
+        javaClass.getResource("/search_suggestions.json")!!.readText(),
+    ).jsonObject
+
+    @Test
+    fun parsesSearchSuggestions() {
+        val suggestions = SearchParser.suggestions(suggestionsResponse)
+        assertEquals("minami", suggestions.queries.first())
+        assertEquals(6, suggestions.queries.size)
+
+        // The artist row isn't playable and is left out; songs and videos stay.
+        assertEquals(
+            listOf("gxp3R7l1iSk", "TFALdg7HUJU", "0YF8vecQWYs", "2lwj7fcWL4Q"),
+            suggestions.songs.map { it.id },
+        )
+        val first = suggestions.songs.first()
+        assertEquals("Kawakiwoameku", first.title)
+        assertEquals(listOf("minami"), first.artists.map { it.name })
+    }
 }

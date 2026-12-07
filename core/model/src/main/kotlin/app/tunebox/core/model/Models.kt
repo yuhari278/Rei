@@ -10,18 +10,15 @@ data class Song(
     val thumbnailUrl: String? = null,
 )
 
+/** What YouTube Music suggests while a search is being typed. */
+data class SearchSuggestions(
+    val queries: List<String> = emptyList(),
+    val songs: List<Song> = emptyList(),
+)
+
 data class ArtistRef(val id: String?, val name: String)
 
 data class AlbumRef(val id: String, val title: String)
-
-data class Album(
-    val id: String,
-    val title: String,
-    val artists: List<ArtistRef>,
-    val year: Int? = null,
-    val thumbnailUrl: String? = null,
-    val songs: List<Song> = emptyList(),
-)
 
 data class Artist(
     val id: String,
@@ -29,10 +26,43 @@ data class Artist(
     val thumbnailUrl: String? = null,
 )
 
-data class Playlist(
-    val id: String,
+enum class CollectionKind { ALBUM, PLAYLIST }
+
+/** An album or playlist as a card on Home; opening it loads a [CollectionPage]. */
+data class CollectionCard(
+    val browseId: String,
+    val kind: CollectionKind,
     val title: String,
-    val author: String? = null,
+    /** "Single • Anirudh Ravichander", "Playlist • YouTube Music". */
+    val subtitle: String,
+    val thumbnailUrl: String? = null,
+)
+
+/** An album's or playlist's page: its header and songs. */
+data class CollectionPage(
+    val browseId: String,
+    val kind: CollectionKind,
+    val title: String,
+    /** "Album • 2026", "Playlist • 2026". */
+    val subtitle: String,
+    /** "12 songs • 45 minutes". */
+    val info: String,
+    val artists: List<ArtistRef> = emptyList(),
     val thumbnailUrl: String? = null,
     val songs: List<Song> = emptyList(),
+    /** More songs to load (playlists past 100 songs). */
+    val continuation: String? = null,
 )
+
+/** A page of more songs for a [CollectionPage]. */
+data class SongsPage(val songs: List<Song>, val continuation: String?)
+
+sealed interface HomeItem {
+    data class SongItem(val song: Song) : HomeItem
+    data class CollectionItem(val card: CollectionCard) : HomeItem
+}
+
+data class HomeShelf(val title: String, val items: List<HomeItem>)
+
+data class HomePage(val shelves: List<HomeShelf>, val continuation: String?)
+

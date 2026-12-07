@@ -1,0 +1,292 @@
+package app.tunebox.feature.nowplaying
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tunebox.core.innertube.resizedThumbnail
+import app.tunebox.core.player.PlayerConnection
+import app.tunebox.core.player.RepeatMode
+import app.tunebox.core.ui.R
+import app.tunebox.core.ui.formatDuration
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.palette.graphics.Palette
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** The full-screen player: big artwork, a seek bar and the transport controls. */
+@Composable
+fun NowPlayingScreen(player: PlayerConnection, onCollapse: () -> Unit, modifier: Modifier = Modifier) {
+    val state by player.state.collectAsStateWithLifecycle()
+    var queueOpen by remember { mutableStateOf(false) }
+
+    // Swipe down to close: the screen follows the finger, then closes or springs back.
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(0f) }
+    var screenHeight by remember { mutableIntStateOf(1) }
+    val dragState = rememberDraggableState { delta ->
+        scope.launch { dragOffset.snapTo((dragOffset.value + delta).coerceAtLeast(0f)) }
+    }
+
+    // The background takes the artwork's main color, fading into the theme's surface.
+    val surface = MaterialTheme.colorScheme.surface
+    val artworkColor = rememberArtworkColor(state.artworkUrl)
+    val tint by animateColorAsState(
+        (artworkColor ?: surface).copy(alpha = 0.45f).compositeOver(surface),
+        label = "artworkTint",
+    )
+
+    // The position isn't an event, so read it on a timer while this screen is up.
+    var positionMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.isPlaying, state.title) {
+        while (true) {
+            positionMs = player.positionMs()
+            if (!state.isPlaying) break
+            delay(250)
+        }
+    }
+    // While dragging, the slider shows the finger, not the player.
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    val duration = state.durationMs
+    val fraction = when {
+        dragging -> dragFraction
+        duration != null -> (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+        else -> 0f
+    }
+
+    Box(modifier.fillMaxSize()) {
+    Surface(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { screenHeight = it.height }
+            .graphicsLayer { translationY = dragOffset.value }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (dragOffset.value > screenHeight * 0.25f || velocity > 2000f) {
+                        onCollapse()
+                        dragOffset.snapTo(0f)
+                    } else {
+                        dragOffset.animateTo(0f)
+                    }
+                },
+            ),
+        color = surface,
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(tint, surface)))
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onCollapse) {
+                    Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Close player")
+                }
+                Text(
+                    "Now playing",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
+                IconButton(onClick = { queueOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_queue), contentDescription = "Queue")
+                }
+            }
+
+            Spacer(Modifier.weight(0.5f))
+            AsyncImage(
+                model = state.artworkUrl?.let { resizedThumbnail(it, 720) },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+            Spacer(Modifier.weight(0.5f))
+
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    state.title ?: "",
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val subtitle = state.error?.let { "Can't play: $it" }
+                    ?: listOfNotNull(state.artist, state.album).joinToString(" • ")
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Slider(
+                value = fraction,
+                onValueChange = {
+                    dragging = true
+                    dragFraction = it
+                },
+                onValueChangeFinished = {
+                    if (duration != null) {
+                        val target = (dragFraction * duration).toLong()
+                        player.seekTo(target)
+                        positionMs = target
+                    }
+                    dragging = false
+                },
+                enabled = duration != null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val shownMs = if (dragging && duration != null) (dragFraction * duration).toLong() else positionMs
+                Text(formatDuration(shownMs), style = MaterialTheme.typography.labelMedium)
+                Text(duration?.let(::formatDuration) ?: "--:--", style = MaterialTheme.typography.labelMedium)
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToggleButton(
+                    icon = R.drawable.ic_shuffle,
+                    description = if (state.shuffle) "Shuffle on" else "Shuffle off",
+                    active = state.shuffle,
+                    onClick = player::toggleShuffle,
+                )
+                IconButton(onClick = player::previous, modifier = Modifier.size(56.dp)) {
+                    Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous", Modifier.size(36.dp))
+                }
+                FilledIconButton(onClick = player::togglePlayPause, modifier = Modifier.size(72.dp)) {
+                    if (state.isLoading) {
+                        CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    } else {
+                        Icon(
+                            painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                            contentDescription = if (state.isPlaying) "Pause" else "Play",
+                            Modifier.size(40.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = player::next, enabled = state.hasNext, modifier = Modifier.size(56.dp)) {
+                    Icon(painterResource(R.drawable.ic_skip_next), contentDescription = "Next", Modifier.size(36.dp))
+                }
+                ToggleButton(
+                    icon = if (state.repeat == RepeatMode.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
+                    description = when (state.repeat) {
+                        RepeatMode.OFF -> "Repeat off"
+                        RepeatMode.ALL -> "Repeat all"
+                        RepeatMode.ONE -> "Repeat one"
+                    },
+                    active = state.repeat != RepeatMode.OFF,
+                    onClick = player::cycleRepeat,
+                )
+            }
+            Spacer(Modifier.weight(0.4f))
+        }
+    }
+
+    AnimatedVisibility(visible = queueOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+        BackHandler { queueOpen = false }
+        QueueScreen(player = player, onClose = { queueOpen = false })
+    }
+    }
+}
+
+@Composable
+private fun ToggleButton(icon: Int, description: String, active: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Icon(
+            painterResource(icon),
+            contentDescription = description,
+            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The artwork's dominant color, once it has loaded; null before that or without artwork. */
+@Composable
+private fun rememberArtworkColor(url: String?): Color? {
+    val context = LocalContext.current
+    var color by remember(url) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(url) {
+        if (url == null) return@LaunchedEffect
+        val request = ImageRequest.Builder(context)
+            .data(resizedThumbnail(url, 120))
+            .allowHardware(false) // Palette reads the pixels.
+            .build()
+        val bitmap = (context.imageLoader.execute(request) as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
+        val palette = withContext(Dispatchers.Default) { Palette.from(bitmap).generate() }
+        val swatch = palette.vibrantSwatch ?: palette.dominantSwatch ?: return@LaunchedEffect
+        color = Color(swatch.rgb)
+    }
+    return color
+}

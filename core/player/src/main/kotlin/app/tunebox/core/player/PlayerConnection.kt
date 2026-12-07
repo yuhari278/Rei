@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -16,12 +17,34 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** A song in the queue, in list order. */
+data class QueueItem(
+    /** Unique within the queue, even when a song is in it twice. */
+    val key: String,
+    val songId: String,
+    val title: String,
+    val artist: String?,
+    val artworkUrl: String?,
+)
+
+enum class RepeatMode { OFF, ALL, ONE }
+
 /** What the UI needs to draw the player. */
 data class PlayerState(
     val hasMedia: Boolean = false,
     val title: String? = null,
     val artist: String? = null,
+    val album: String? = null,
     val artworkUrl: String? = null,
+    /** Null until the stream's length is known. */
+    val durationMs: Long? = null,
+    val hasNext: Boolean = false,
+    val hasPrevious: Boolean = false,
+    val queue: List<QueueItem> = emptyList(),
+    /** Index of the current song in [queue]. */
+    val currentIndex: Int = 0,
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
     val isPlaying: Boolean = false,
     /** Waiting for the stream (resolving or buffering). */
     val isLoading: Boolean = false,
@@ -67,12 +90,64 @@ class PlayerConnection(private val context: Context) {
         future = null
     }
 
-    /** Replace the queue with [songs] and play from [startIndex]. */
-    fun play(songs: List<Song>, startIndex: Int) {
+    /**
+     * Replace the queue with [songs] and play from [startIndex]. [shuffle] turns shuffle on
+     * or off (an album's Play and Shuffle buttons); null leaves it as it is.
+     */
+    fun play(songs: List<Song>, startIndex: Int, shuffle: Boolean? = null) {
         val player = controller ?: return
+        if (shuffle != null) player.shuffleModeEnabled = shuffle
         player.setMediaItems(songs.map(::mediaItemOf), startIndex, 0L)
         player.prepare()
         player.play()
+    }
+
+    /** Current position; read it on a timer while a progress bar is visible. */
+    fun positionMs(): Long = controller?.currentPosition ?: 0L
+
+    fun bufferedPositionMs(): Long = controller?.bufferedPosition ?: 0L
+
+    fun seekTo(positionMs: Long) {
+        controller?.seekTo(positionMs)
+    }
+
+    fun next() {
+        controller?.seekToNext()
+    }
+
+    /** Restarts the song if it's a few seconds in, else goes to the previous one. */
+    fun previous() {
+        controller?.seekToPrevious()
+    }
+
+    /** Jump to the song at [index] in the queue. */
+    fun playAt(index: Int) {
+        val player = controller ?: return
+        player.seekTo(index, 0L)
+        player.play()
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        if (from != to) controller?.moveMediaItem(from, to)
+    }
+
+    fun removeQueueItem(index: Int) {
+        controller?.removeMediaItem(index)
+    }
+
+    fun toggleShuffle() {
+        val player = controller ?: return
+        player.shuffleModeEnabled = !player.shuffleModeEnabled
+    }
+
+    /** Off → all → one → off. */
+    fun cycleRepeat() {
+        val player = controller ?: return
+        player.repeatMode = when (player.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
     }
 
     fun togglePlayPause() {
@@ -86,11 +161,38 @@ class PlayerConnection(private val context: Context) {
             hasMedia = player.mediaItemCount > 0,
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
+            album = metadata.albumTitle?.toString(),
             artworkUrl = metadata.artworkUri?.toString(),
+            durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 },
+            hasNext = player.hasNextMediaItem(),
+            hasPrevious = player.hasPreviousMediaItem(),
+            queue = queueOf(player),
+            currentIndex = player.currentMediaItemIndex,
+            shuffle = player.shuffleModeEnabled,
+            repeat = when (player.repeatMode) {
+                Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+                Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+                else -> RepeatMode.OFF
+            },
             isPlaying = player.isPlaying,
             isLoading = player.playbackState == Player.STATE_BUFFERING,
             error = player.playerError?.let { it.cause?.message ?: it.errorCodeName },
         )
+    }
+
+    private fun queueOf(player: Player): List<QueueItem> {
+        val seen = HashMap<String, Int>()
+        return List(player.mediaItemCount) { i ->
+            val item = player.getMediaItemAt(i)
+            val n = seen.merge(item.mediaId, 1, Int::plus)!!
+            QueueItem(
+                key = "${item.mediaId}#$n",
+                songId = item.mediaId,
+                title = item.mediaMetadata.title?.toString() ?: item.mediaId,
+                artist = item.mediaMetadata.artist?.toString(),
+                artworkUrl = item.mediaMetadata.artworkUri?.toString(),
+            )
+        }
     }
 
     private fun mediaItemOf(song: Song): MediaItem = MediaItem.Builder()

@@ -1,0 +1,4 @@
+<resources>
+    <!-- Dark window background at launch, before Compose draws, when the phone is in dark mode. -->
+    <style name="Theme.Tunebox" parent="android:Theme.Material.NoActionBar" />
+</resources>

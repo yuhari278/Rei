@@ -2,6 +2,7 @@ package app.tunebox.core.innertube
 
 import app.tunebox.core.model.AlbumRef
 import app.tunebox.core.model.ArtistRef
+import app.tunebox.core.model.SearchSuggestions
 import app.tunebox.core.model.Song
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,6 +25,29 @@ object SearchParser {
             .flatMap { it.path("musicShelfRenderer", "contents").array() }
             .mapNotNull { row -> (row.path("musicResponsiveListItemRenderer") as? JsonObject)?.let(::songRow) }
 
+    /**
+     * A `get_search_suggestions` response: text suggestions in the first section, then
+     * quick results (songs, videos, artists, albums). Only playable ones are kept for now,
+     * since there are no artist or album pages yet.
+     */
+    fun suggestions(response: JsonObject): SearchSuggestions {
+        val items = response.path("contents").array()
+            .flatMap { it.path("searchSuggestionsSectionRenderer", "contents").array() }
+        val queries = items.mapNotNull { item ->
+            val suggestion = item.path("searchSuggestionRenderer") ?: return@mapNotNull null
+            suggestion.path("navigationEndpoint", "searchEndpoint", "query").string()
+                ?: suggestion.path("suggestion", "runs").array().joinToString("") { it.text() }.ifBlank { null }
+        }
+        val songs = items.mapNotNull { item ->
+            val row = item.path("musicResponsiveListItemRenderer") as? JsonObject ?: return@mapNotNull null
+            if (row.path("navigationEndpoint", "watchEndpoint") == null && row.path("playlistItemData") == null) {
+                return@mapNotNull null
+            }
+            songRow(row)
+        }
+        return SearchSuggestions(queries.distinct(), songs.distinctBy { it.id })
+    }
+
     /** A `musicResponsiveListItemRenderer` row: title, then "Artist • Album • 3:22". */
     internal fun songRow(row: JsonObject): Song? {
         val columns = row.path("flexColumns").array()
@@ -38,7 +62,12 @@ object SearchParser {
         var album: AlbumRef? = null
         var durationMs: Long? = null
         var inArtists = true
-        columns.getOrNull(1).orEmpty().forEachIndexed { index, run ->
+        var subtitle = columns.getOrNull(1).orEmpty()
+        // Quick results start with their kind: "Song • minami • 340M plays".
+        if (subtitle.firstOrNull()?.text() in KIND_LABELS && subtitle.getOrNull(1)?.text()?.trim() == "•") {
+            subtitle = subtitle.drop(2)
+        }
+        subtitle.forEachIndexed { index, run ->
             val text = run.text()
             val pageType = run.path(
                 "navigationEndpoint", "browseEndpoint", "browseEndpointContextSupportedConfigs",
@@ -54,6 +83,19 @@ object SearchParser {
                 // Unlinked artist names, between separators like " & " and ", ".
                 inArtists && text.isNotBlank() && text.trim() !in SEPARATORS &&
                     !(index == 0 && text in KIND_LABELS) -> artists += ArtistRef(null, text)
+            }
+        }
+        // Album and playlist rows: album link in the third column, duration in a fixed column.
+        if (album == null) {
+            album = columns.getOrNull(2).orEmpty().firstNotNullOfOrNull { run ->
+                val endpoint = run.path("navigationEndpoint")
+                val browseId = endpoint.path("browseEndpoint", "browseId").string()
+                if (endpoint.pageType() == "MUSIC_PAGE_TYPE_ALBUM" && browseId != null) AlbumRef(browseId, run.text()) else null
+            }
+        }
+        if (durationMs == null) {
+            durationMs = row.path("fixedColumns").array().firstNotNullOfOrNull {
+                parseDuration(it.path("musicResponsiveListItemFixedColumnRenderer", "text").runsText())
             }
         }
         return Song(
@@ -82,17 +124,3 @@ object SearchParser {
 fun resizedThumbnail(url: String, size: Int): String =
     url.replace(Regex("=w\\d+-h\\d+"), "=w$size-h$size")
 
-private fun JsonElement?.path(vararg keys: Any): JsonElement? =
-    keys.fold(this) { element, key ->
-        when (key) {
-            is String -> (element as? JsonObject)?.get(key)
-            is Int -> (element as? JsonArray)?.getOrNull(key)
-            else -> null
-        }
-    }
-
-private fun JsonElement?.array(): List<JsonElement> = (this as? JsonArray).orEmpty()
-
-private fun JsonElement?.string(): String? = (this as? JsonPrimitive)?.contentOrNull
-
-private fun JsonElement.text(): String = path("text")?.jsonPrimitive?.contentOrNull.orEmpty()

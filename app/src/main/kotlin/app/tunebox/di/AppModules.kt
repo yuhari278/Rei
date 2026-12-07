@@ -1,16 +1,24 @@
 package app.tunebox.di
 
 import app.tunebox.core.data.MusicRepository
+import app.tunebox.core.data.SearchHistory
+import app.tunebox.core.data.Settings
+import app.tunebox.core.data.deviceCountry
 import app.tunebox.core.innertube.InnerTubeClient
 import app.tunebox.core.innertube.VisitorData
 import app.tunebox.core.player.PlayerConnection
+import app.tunebox.core.player.SongCache
 import app.tunebox.core.player.StreamUrlCache
 import app.tunebox.core.stream.NewPipeResolver
 import app.tunebox.core.stream.StreamResolverChain
 import app.tunebox.core.stream.VisionOsResolver
 import app.tunebox.core.stream.YouTubePlayer
+import app.tunebox.feature.collection.CollectionViewModel
+import app.tunebox.feature.home.HomeViewModel
 import app.tunebox.feature.search.SearchViewModel
+import app.tunebox.feature.settings.SettingsViewModel
 import android.util.Log
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
@@ -20,7 +28,17 @@ import org.koin.dsl.module
 private val networkModule = module {
     single { OkHttpClient.Builder().build() }
     single { Json { ignoreUnknownKeys = true } }
-    single { InnerTubeClient(http = get(), json = get()) }
+    single {
+        val settings = get<Settings>()
+        val visitor = get<VisitorData>()
+        val phoneCountry = deviceCountry(androidContext())
+        InnerTubeClient(
+            http = get(),
+            json = get(),
+            locale = { InnerTubeClient.Locale(gl = settings.region.first() ?: phoneCountry) },
+            visitorId = visitor::get,
+        )
+    }
     single { VisitorData(get()) }
 }
 
@@ -39,14 +57,20 @@ private val streamModule = module {
 
 private val dataModule = module {
     single { MusicRepository(get()) }
+    single { Settings(androidContext()) }
+    single { SearchHistory(androidContext()) }
 }
 
 private val playerModule = module {
     single { PlayerConnection(androidContext()) }
+    single { SongCache(androidContext()) }
 }
 
 private val viewModelModule = module {
-    viewModel { SearchViewModel(get()) }
+    viewModel { SearchViewModel(get(), get()) }
+    viewModel { HomeViewModel(get(), get()) }
+    viewModel { params -> CollectionViewModel(params.get(), get()) }
+    viewModel { SettingsViewModel(get(), get(), deviceCountry(androidContext())) }
 }
 
 val appModules = listOf(networkModule, streamModule, dataModule, playerModule, viewModelModule)

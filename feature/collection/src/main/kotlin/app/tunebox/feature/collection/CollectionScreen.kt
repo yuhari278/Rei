@@ -1,0 +1,216 @@
+package app.tunebox.feature.collection
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tunebox.core.model.CollectionKind
+import app.tunebox.core.model.CollectionPage
+import app.tunebox.core.model.Song
+import app.tunebox.core.ui.Artwork
+import app.tunebox.core.ui.PlaceholderScreen
+import app.tunebox.core.ui.R
+import app.tunebox.core.ui.SongRow
+import app.tunebox.core.ui.formatDuration
+import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
+
+/** An album or playlist. [onPlay]: play these songs from an index, with shuffle on/off/unchanged. */
+@Composable
+fun CollectionScreen(
+    browseId: String,
+    onBack: () -> Unit,
+    onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: CollectionViewModel = koinViewModel(key = browseId) { parametersOf(browseId) },
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    Column(modifier.fillMaxSize()) {
+        IconButton(onClick = onBack, modifier = Modifier.padding(8.dp)) {
+            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+        }
+        val page = state.page
+        when {
+            page != null -> Songs(page, state.loadingMore, onPlay, onNearEnd = viewModel::loadMore)
+            state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            else -> Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                PlaceholderScreen(
+                    title = "Couldn't load this page",
+                    note = state.error.orEmpty(),
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Button(onClick = viewModel::load) { Text("Try again") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Songs(
+    page: CollectionPage,
+    loadingMore: Boolean,
+    onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
+    onNearEnd: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val nearEnd by remember {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            last >= listState.layoutInfo.totalItemsCount - 10
+        }
+    }
+    LaunchedEffect(nearEnd, page.songs.size) {
+        if (nearEnd) onNearEnd()
+    }
+    val songs = page.songs
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "header") {
+            Header(
+                page = page,
+                onPlay = { onPlay(songs, 0, false) },
+                onShuffle = { onPlay(songs, songs.indices.random(), true) },
+            )
+        }
+        itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
+            if (page.kind == CollectionKind.ALBUM) {
+                TrackRow(number = index + 1, song = song, onClick = { onPlay(songs, index, null) })
+            } else {
+                SongRow(song = song, onClick = { onPlay(songs, index, null) })
+            }
+        }
+        if (loadingMore) {
+            item(key = "more") {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Artwork(url = page.thumbnailUrl, size = 220.dp)
+        Text(
+            page.title,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+        if (page.artists.isNotEmpty()) {
+            Text(
+                page.artists.joinToString(", ") { it.name },
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        listOf(page.subtitle, page.info).filter { it.isNotBlank() }.forEach { line ->
+            Text(
+                line,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        if (page.songs.isNotEmpty()) {
+            Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onPlay) {
+                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Play")
+                }
+                OutlinedButton(onClick = onShuffle) {
+                    Icon(painterResource(R.drawable.ic_shuffle), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Shuffle")
+                }
+            }
+        } else {
+            Text(
+                "No songs",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(vertical = 24.dp),
+            )
+        }
+    }
+}
+
+/** An album track: its number instead of artwork, since every track has the same cover. */
+@Composable
+private fun TrackRow(number: Int, song: Song, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "$number",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(36.dp),
+        )
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                song.artists.joinToString(", ") { it.name },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        song.durationMs?.let {
+            Text(
+                formatDuration(it),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+    }
+}
