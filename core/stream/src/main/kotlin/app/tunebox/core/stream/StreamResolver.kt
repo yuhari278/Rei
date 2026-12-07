@@ -1,0 +1,60 @@
+package app.tunebox.core.stream
+
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Turns a YouTube video ID into a playable audio URL.
+ *
+ * This is the part YouTube breaks most often, so each way of resolving a stream is its own
+ * small implementation, tried in order by [StreamResolverChain]. Planned implementations:
+ * 1. A direct InnerTube `/player` call with a client that returns plain URLs
+ *    (ytm-rs: `innertube.rs`).
+ * 2. NewPipe Extractor, which solves the signature/throttling challenges
+ *    (ytm-rs's equivalent is the yt-dlp fallback).
+ *
+ * Stream URLs expire after a few hours: resolve them when playback needs the bytes and
+ * never store them.
+ */
+interface StreamResolver {
+    val name: String
+
+    /** Returns null when this resolver can't handle [videoId]; may throw on network errors. */
+    suspend fun resolve(videoId: String): ResolvedStream?
+}
+
+data class ResolvedStream(
+    val url: String,
+    val mimeType: String,
+    val bitrate: Int? = null,
+    val expiresAtMillis: Long? = null,
+    /** An HLS playlist rather than a single file. */
+    val isHls: Boolean = false,
+    /** Which resolver produced it, for diagnosing breakage. */
+    val resolvedBy: String = "",
+)
+
+/** Tries each resolver in order and returns the first success. */
+class StreamResolverChain(
+    private val resolvers: List<StreamResolver>,
+    private val log: (String) -> Unit = {},
+) : StreamResolver {
+    override val name = "chain"
+
+    override suspend fun resolve(videoId: String): ResolvedStream? {
+        for (resolver in resolvers) {
+            try {
+                val stream = resolver.resolve(videoId)
+                if (stream != null) {
+                    log("$videoId resolved by ${resolver.name}")
+                    return stream.copy(resolvedBy = resolver.name)
+                }
+                log("$videoId: ${resolver.name} returned nothing")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("$videoId: ${resolver.name} failed: ${e.message}")
+            }
+        }
+        return null
+    }
+}
