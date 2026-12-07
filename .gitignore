@@ -12,3 +12,18 @@ captures/
 
 # Local Claude Code instructions
 CLAUDE.md
+.claude/
+CLAUDE.local.md
+
+# Signing secrets
+keystore.properties
+signing.properties
+
+# Stray build artifacts and logs
+*.apk
+*.aab
+*.log
+
+# OS junk
+.DS_Store
+Thumbs.db
