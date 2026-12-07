@@ -47,6 +47,9 @@ fun TuneboxApp(player: PlayerConnection) {
                         artist = playerState.artist,
                         isPlaying = playerState.isPlaying,
                         onTogglePlay = player::togglePlayPause,
+                        artworkUrl = playerState.artworkUrl,
+                        isLoading = playerState.isLoading,
+                        error = playerState.error,
                     )
                 }
                 NavigationBar {
@@ -75,7 +78,7 @@ fun TuneboxApp(player: PlayerConnection) {
             modifier = Modifier.padding(padding),
         ) {
             composable(Tab.Home.route) { HomeScreen() }
-            composable(Tab.Search.route) { SearchScreen() }
+            composable(Tab.Search.route) { SearchScreen(onPlay = player::play) }
             composable(Tab.Library.route) { LibraryScreen() }
         }
     }
