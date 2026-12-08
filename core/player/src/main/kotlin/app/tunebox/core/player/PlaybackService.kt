@@ -225,6 +225,8 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    // The connection result and onSetMediaItems use Media3 APIs still marked unstable.
+    @OptIn(UnstableApi::class)
     private inner class LibraryCallback : MediaLibrarySession.Callback {
         override fun onConnect(
             session: MediaSession,
