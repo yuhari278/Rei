@@ -1,5 +1,7 @@
 package app.tunebox.di
 
+import app.tunebox.core.data.AccountRepository
+import app.tunebox.core.data.AccountStore
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.SearchHistory
 import app.tunebox.core.data.Settings
@@ -15,7 +17,9 @@ import app.tunebox.core.stream.VisionOsResolver
 import app.tunebox.core.stream.YouTubePlayer
 import app.tunebox.feature.collection.CollectionViewModel
 import app.tunebox.feature.home.HomeViewModel
+import app.tunebox.feature.library.LibraryViewModel
 import app.tunebox.feature.search.SearchViewModel
+import app.tunebox.feature.settings.LoginViewModel
 import app.tunebox.feature.settings.SettingsViewModel
 import android.util.Log
 import kotlinx.coroutines.flow.first
@@ -32,11 +36,18 @@ private val networkModule = module {
         val settings = get<Settings>()
         val visitor = get<VisitorData>()
         val phoneCountry = deviceCountry(androidContext())
+        val accounts = get<AccountStore>()
         InnerTubeClient(
             http = get(),
             json = get(),
             locale = { InnerTubeClient.Locale(gl = settings.region.first() ?: phoneCountry) },
             visitorId = visitor::get,
+            auth = {
+                accounts.account.first()
+                    ?.takeIf { !it.expired }
+                    ?.let { InnerTubeClient.Auth(it.credentials.cookie, it.credentials.visitorData) }
+            },
+            onAuthRejected = accounts::markExpired,
         )
     }
     single { VisitorData(get()) }
@@ -59,6 +70,8 @@ private val dataModule = module {
     single { MusicRepository(get()) }
     single { Settings(androidContext()) }
     single { SearchHistory(androidContext()) }
+    single { AccountStore(androidContext()) }
+    single { AccountRepository(get(), get()) }
 }
 
 private val playerModule = module {
@@ -68,9 +81,11 @@ private val playerModule = module {
 
 private val viewModelModule = module {
     viewModel { SearchViewModel(get(), get()) }
-    viewModel { HomeViewModel(get(), get()) }
+    viewModel { HomeViewModel(get(), get(), get()) }
     viewModel { params -> CollectionViewModel(params.get(), get()) }
-    viewModel { SettingsViewModel(get(), get(), deviceCountry(androidContext())) }
+    viewModel { SettingsViewModel(get(), get(), get(), deviceCountry(androidContext())) }
+    viewModel { LoginViewModel(get()) }
+    viewModel { LibraryViewModel(get(), get()) }
 }
 
 val appModules = listOf(networkModule, streamModule, dataModule, playerModule, viewModelModule)

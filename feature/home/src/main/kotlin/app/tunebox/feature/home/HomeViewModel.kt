@@ -2,6 +2,7 @@ package app.tunebox.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tunebox.core.data.AccountRepository
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.Settings
 import app.tunebox.core.model.HomeShelf
@@ -10,7 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -27,6 +30,7 @@ data class HomeUiState(
 class HomeViewModel(
     private val repository: MusicRepository,
     settings: Settings,
+    accounts: AccountRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -35,9 +39,13 @@ class HomeViewModel(
     private var moreJob: Job? = null
 
     init {
-        // Loads Home now, and again when the region changes in Settings.
+        // Loads Home now, and again when the region changes or you sign in or out (a
+        // signed-in Home is your own; an expired sign-in falls back to the anonymous one).
+        val signedIn = accounts.account.map { it != null && !it.expired }
         viewModelScope.launch {
-            settings.region.distinctUntilChanged().collect { load(refresh = false) }
+            combine(settings.region, signedIn) { region, isSignedIn -> region to isSignedIn }
+                .distinctUntilChanged()
+                .collect { load(refresh = false) }
         }
     }
 

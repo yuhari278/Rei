@@ -66,3 +66,11 @@ data class HomeShelf(val title: String, val items: List<HomeItem>)
 
 data class HomePage(val shelves: List<HomeShelf>, val continuation: String?)
 
+/** Albums or playlists saved in the signed-in account's library. */
+data class LibraryPage(
+    val cards: List<CollectionCard>,
+    val continuation: String?,
+    /** [continuation] is a newer `continuationCommand` token rather than a `ctoken`. */
+    val continuationIsCommand: Boolean = false,
+)
+

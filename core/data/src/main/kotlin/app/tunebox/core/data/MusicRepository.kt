@@ -5,6 +5,7 @@ import app.tunebox.core.innertube.InnerTubeClient
 import app.tunebox.core.innertube.SearchParser
 import app.tunebox.core.model.CollectionPage
 import app.tunebox.core.model.HomePage
+import app.tunebox.core.model.LibraryPage
 import app.tunebox.core.model.SearchSuggestions
 import app.tunebox.core.model.SongsPage
 import app.tunebox.core.model.Song
@@ -28,6 +29,20 @@ class MusicRepository(private val innerTube: InnerTubeClient) {
 
     suspend fun collectionMore(continuation: String): SongsPage =
         BrowseParser.songsContinuation(innerTube.browseContinuationCommand(continuation))
+
+    /** Signed in only: your saved playlists or albums ([BrowseParser.LIBRARY_PLAYLISTS] / [BrowseParser.LIBRARY_ALBUMS]). */
+    suspend fun library(browseId: String): LibraryPage = BrowseParser.libraryGrid(innerTube.browse(browseId))
+
+    /** The next page after [page]; YouTube uses two kinds of "more" tokens. */
+    suspend fun libraryMore(page: LibraryPage): LibraryPage {
+        val token = checkNotNull(page.continuation)
+        val response = if (page.continuationIsCommand) {
+            innerTube.browseContinuationCommand(token)
+        } else {
+            innerTube.browseContinuation(token)
+        }
+        return BrowseParser.libraryGridContinuation(response)
+    }
 
     suspend fun searchSuggestions(input: String): SearchSuggestions =
         SearchParser.suggestions(innerTube.searchSuggestions(input))

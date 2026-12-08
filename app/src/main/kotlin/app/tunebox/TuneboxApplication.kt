@@ -1,6 +1,7 @@
 package app.tunebox
 
 import android.app.Application
+import app.tunebox.core.data.AccountRepository
 import app.tunebox.core.innertube.VisitorData
 import app.tunebox.di.appModules
 import kotlinx.coroutines.CoroutineScope
@@ -24,5 +25,8 @@ class TuneboxApplication : Application() {
         // get it now, while the user is still searching, not when they tap play.
         val visitorData: VisitorData = get()
         scope.launch { runCatching { visitorData.get() } }
+        // Refresh the account's name and photo, and notice if YouTube ended the session.
+        val accounts: AccountRepository = get()
+        scope.launch { accounts.refresh() }
     }
 }

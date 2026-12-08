@@ -15,6 +15,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -37,6 +37,7 @@ import app.tunebox.feature.collection.CollectionScreen
 import app.tunebox.feature.home.HomeScreen
 import app.tunebox.feature.library.LibraryScreen
 import app.tunebox.feature.nowplaying.NowPlayingScreen
+import app.tunebox.feature.settings.LoginScreen
 import app.tunebox.feature.settings.SettingsScreen
 import app.tunebox.feature.search.SearchScreen
 
@@ -48,6 +49,7 @@ private enum class Tab(val route: String, val label: String, @DrawableRes val ic
 
 private const val SETTINGS_ROUTE = "settings"
 private const val COLLECTION_ROUTE = "collection/{browseId}"
+private const val LOGIN_ROUTE = "login"
 
 private fun collectionRoute(browseId: String) = "collection/${Uri.encode(browseId)}"
 
@@ -57,6 +59,11 @@ fun TuneboxApp(player: PlayerConnection) {
     val backStack by navController.currentBackStackEntryAsState()
     val playerState by player.state.collectAsStateWithLifecycle()
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
+    // The tab the user is in, for pages that aren't tabs themselves.
+    var lastTab by rememberSaveable { mutableStateOf(Tab.Home) }
+    LaunchedEffect(backStack?.destination?.route) {
+        Tab.entries.firstOrNull { it.route == backStack?.destination?.route }?.let { lastTab = it }
+    }
     val showNowPlaying = nowPlayingOpen && playerState.hasMedia
 
     Box {
@@ -76,11 +83,10 @@ fun TuneboxApp(player: PlayerConnection) {
                         )
                     }
                     NavigationBar {
+                        val route = backStack?.destination?.route
                         Tab.entries.forEach { tab ->
-                            val route = backStack?.destination?.route
-                            // Settings and album/playlist pages open from Home, so Home stays highlighted.
-                            val selected = backStack?.destination?.hierarchy?.any { it.route == tab.route } == true ||
-                                (tab == Tab.Home && (route == SETTINGS_ROUTE || route == COLLECTION_ROUTE))
+                            // Pages opened from a tab (settings, albums, sign-in) keep that tab highlighted.
+                            val selected = if (Tab.entries.any { it.route == route }) route == tab.route else tab == lastTab
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
@@ -121,8 +127,19 @@ fun TuneboxApp(player: PlayerConnection) {
                     )
                 }
                 composable(Tab.Search.route) { SearchScreen(onPlay = player::play) }
-                composable(Tab.Library.route) { LibraryScreen() }
-                composable(SETTINGS_ROUTE) { SettingsScreen(onBack = { navController.popBackStack() }) }
+                composable(Tab.Library.route) {
+                    LibraryScreen(
+                        onSignIn = { navController.navigate(LOGIN_ROUTE) },
+                        onOpenCollection = { browseId -> navController.navigate(collectionRoute(browseId)) },
+                    )
+                }
+                composable(SETTINGS_ROUTE) {
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onSignIn = { navController.navigate(LOGIN_ROUTE) },
+                    )
+                }
+                composable(LOGIN_ROUTE) { LoginScreen(onClose = { navController.popBackStack() }) }
             }
         }
 

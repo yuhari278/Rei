@@ -1,6 +1,14 @@
 package app.tunebox.feature.settings
 
+import android.webkit.CookieManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import app.tunebox.core.data.Account
+import app.tunebox.core.data.AccountRepository
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,9 +67,16 @@ import org.koin.compose.viewmodel.koinViewModel
 class SettingsViewModel(
     private val settings: Settings,
     private val songCache: SongCache,
+    private val accounts: AccountRepository,
     /** The phone's own country, what "Automatic" means. */
     val phoneCountry: String,
 ) : ViewModel() {
+    val account = accounts.account.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun signOut() {
+        viewModelScope.launch { accounts.signOut() }
+    }
+
     /** The chosen country code, or null for automatic. */
     val region = settings.region.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -119,6 +134,7 @@ class SettingsViewModel(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onSignIn: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
@@ -160,6 +176,17 @@ fun SettingsScreen(
                 }
             }
         }
+        SectionTitle("Account")
+        val account by viewModel.account.collectAsStateWithLifecycle()
+        AccountSection(
+            account = account,
+            onSignIn = onSignIn,
+            onSignOut = {
+                // The sign-in page's cookies are the same credentials; clear them too.
+                CookieManager.getInstance().removeAllCookies(null)
+                viewModel.signOut()
+            },
+        )
         SectionTitle("Content")
         val region by viewModel.region.collectAsStateWithLifecycle()
         var choosingRegion by rememberSaveable { mutableStateOf(false) }
@@ -197,6 +224,48 @@ fun SettingsScreen(
             onWifiOnlyChange = viewModel::setPrebufferWifiOnly,
             onClear = viewModel::clearCache,
         )
+    }
+}
+
+@Composable
+private fun AccountSection(account: Account?, onSignIn: () -> Unit, onSignOut: () -> Unit) {
+    if (account == null) {
+        Column(
+            Modifier.fillMaxWidth().clickable(onClick = onSignIn).padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Text("Sign in", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Your own Home, liked songs, playlists and albums from YouTube Music",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = account.info?.photoUrl,
+            contentDescription = null,
+            modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(account.info?.name ?: "Signed in", style = MaterialTheme.typography.bodyLarge)
+            val detail = if (account.expired) "Sign-in expired. Sign in again." else account.info?.handle
+            if (detail != null) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (account.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (account.expired) {
+            TextButton(onClick = onSignIn) { Text("Sign in") }
+        }
+        TextButton(onClick = onSignOut) { Text("Sign out") }
     }
 }
 

@@ -31,7 +31,16 @@ class InnerTubeClient(
      * (two shelves and no "more").
      */
     private val visitorId: (suspend () -> String)? = null,
+    /** The signed-in session, or null when signed out. Read on every request. */
+    private val auth: (suspend () -> Auth?)? = null,
+    /** Called when YouTube rejects a signed-in request (the session ended). */
+    private val onAuthRejected: suspend () -> Unit = {},
 ) {
+    /** A signed-in session. Never log [cookie]: it's as good as the password. */
+    class Auth(val cookie: String, val visitorData: String?) {
+        override fun toString() = "Auth(…)"
+    }
+
     /**
      * [hl] stays English on purpose: the parsers recognise labels like "Song" and "Single".
      * [gl] (the country) decides what's on Home, the charts and search ranking.
@@ -47,6 +56,9 @@ class InnerTubeClient(
     /** What music.youtube.com shows under the search box while typing. */
     suspend fun searchSuggestions(input: String): JsonObject =
         post("music/get_search_suggestions") { put("input", input) }
+
+    /** The signed-in account's name, handle and photo (the menu under the avatar). */
+    suspend fun accountMenu(): JsonObject = post("account/account_menu") {}
 
     suspend fun browse(browseId: String, params: String? = null): JsonObject =
         post("browse") {
@@ -81,8 +93,9 @@ class InnerTubeClient(
             }
             fields()
         }
+        val session = auth?.invoke()?.takeIf { YouTubeAuth.isSignedIn(it.cookie) }
         // A failed visitor lookup shouldn't fail the request; it just gets fewer results.
-        val visitor = try {
+        val visitor = session?.visitorData ?: try {
             visitorId?.invoke()
         } catch (e: CancellationException) {
             throw e
@@ -93,15 +106,34 @@ class InnerTubeClient(
             .url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false$query")
             .header("Origin", ORIGIN)
             .header("X-Origin", ORIGIN)
+            // The browser music.youtube.com expects; signed-in sessions are tied to the web client.
+            .header("User-Agent", VisitorData.WEB_USER_AGENT)
             .apply { if (visitor != null) header("X-Goog-Visitor-Id", visitor) }
+            .apply {
+                if (session != null) {
+                    header("Cookie", session.cookie)
+                    YouTubeAuth.authorization(session.cookie, ORIGIN, System.currentTimeMillis() / 1000)
+                        ?.let { header("Authorization", it) }
+                    header("X-Goog-AuthUser", "0")
+                }
+            }
             .post(body.toString().toRequestBody(JSON_TYPE))
             .build()
-        return withContext(Dispatchers.IO) {
+        val response = withContext(Dispatchers.IO) {
             http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("InnerTube $endpoint: HTTP ${response.code}")
-                json.parseToJsonElement(response.body.string()).jsonObject
+                if (session != null && (response.code == 401 || response.code == 403)) {
+                    null
+                } else {
+                    if (!response.isSuccessful) throw IOException("InnerTube $endpoint: HTTP ${response.code}")
+                    json.parseToJsonElement(response.body.string()).jsonObject
+                }
             }
         }
+        if (response == null) {
+            onAuthRejected()
+            throw SignedOutException()
+        }
+        return response
     }
 
     companion object {
@@ -115,3 +147,6 @@ class InnerTubeClient(
         private val JSON_TYPE = "application/json".toMediaType()
     }
 }
+
+/** YouTube rejected the signed-in session; the user has to sign in again. */
+class SignedOutException : IOException("Your YouTube Music sign-in has expired. Sign in again in Settings.")

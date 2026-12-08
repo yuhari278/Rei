@@ -8,6 +8,7 @@ import app.tunebox.core.model.CollectionPage
 import app.tunebox.core.model.HomeItem
 import app.tunebox.core.model.HomePage
 import app.tunebox.core.model.HomeShelf
+import app.tunebox.core.model.LibraryPage
 import app.tunebox.core.model.Song
 import app.tunebox.core.model.SongsPage
 import kotlinx.serialization.json.JsonElement
@@ -85,6 +86,46 @@ object BrowseParser {
                 subtitle = subtitleRuns.joinToString("") { it.text() },
                 thumbnailUrl = thumbnail,
             ),
+        )
+    }
+
+    // ---- Library (signed in) ----
+
+    /** Library pages: your playlists, your saved albums. */
+    const val LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
+    const val LIBRARY_ALBUMS = "FEmusic_liked_albums"
+
+    /** The liked songs playlist ("Your likes"). */
+    const val LIKED_SONGS = "VLLM"
+
+    /** The first page of a library grid. */
+    fun libraryGrid(response: JsonObject): LibraryPage {
+        val sections = response.path(
+            "contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents",
+        ).array()
+        val grid = sections.firstNotNullOfOrNull { section ->
+            section.path("gridRenderer") ?: section.path("itemSectionRenderer", "contents", 0, "gridRenderer")
+        }
+        return gridPage(grid.path("items").array(), grid)
+    }
+
+    /** A further page of a library grid (legacy `gridContinuation` or appended items). */
+    fun libraryGridContinuation(response: JsonObject): LibraryPage {
+        val appended = response.path("onResponseReceivedActions").array()
+            .flatMap { it.path("appendContinuationItemsAction", "continuationItems").array() }
+        if (appended.isNotEmpty()) return gridPage(appended, null)
+        val legacy = response.path("continuationContents", "gridContinuation")
+        return gridPage(legacy.path("items").array(), legacy)
+    }
+
+    private fun gridPage(items: List<JsonElement>, grid: JsonElement?): LibraryPage {
+        val command = items.lastOrNull()
+            ?.path("continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token")?.string()
+        return LibraryPage(
+            // The "New playlist" tile has no browse endpoint, so twoRowItem skips it.
+            cards = items.mapNotNull { (twoRowItem(it.path("musicTwoRowItemRenderer")) as? HomeItem.CollectionItem)?.card },
+            continuation = command ?: grid.path("continuations", 0, "nextContinuationData", "continuation").string(),
+            continuationIsCommand = command != null,
         )
     }
 
