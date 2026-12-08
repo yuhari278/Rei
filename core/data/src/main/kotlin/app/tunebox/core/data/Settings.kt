@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -57,6 +58,19 @@ class Settings(context: Context) {
      */
     val region: Flow<String?> = store.data.map { it[REGION] }
 
+    /** Shelves and albums/playlists you chose not to see on Home, by title. */
+    val hiddenOnHome: Flow<List<HiddenOnHome>> = store.data.map { prefs ->
+        prefs[HIDDEN_ON_HOME].orEmpty().mapNotNull(HiddenOnHome::decode).sortedBy { it.title.lowercase() }
+    }
+
+    suspend fun hideOnHome(item: HiddenOnHome) {
+        store.edit { it[HIDDEN_ON_HOME] = it[HIDDEN_ON_HOME].orEmpty() + item.encode() }
+    }
+
+    suspend fun showOnHome(item: HiddenOnHome) {
+        store.edit { it[HIDDEN_ON_HOME] = it[HIDDEN_ON_HOME].orEmpty() - item.encode() }
+    }
+
     /** When the queue ends, keep playing songs like the last one. */
     val autoplay: Flow<Boolean> = store.data.map { it[AUTOPLAY] ?: true }
 
@@ -92,9 +106,35 @@ class Settings(context: Context) {
         val THEME = stringPreferencesKey("theme_mode")
         val REGION = stringPreferencesKey("region")
         val AUTOPLAY = booleanPreferencesKey("autoplay")
+        val HIDDEN_ON_HOME = stringSetPreferencesKey("hidden_on_home")
         val CACHE_ENABLED = booleanPreferencesKey("cache_enabled")
         val PREBUFFER_COUNT = intPreferencesKey("prebuffer_count")
         val CACHE_MAX_MB = intPreferencesKey("cache_max_mb")
         val PREBUFFER_WIFI_ONLY = booleanPreferencesKey("prebuffer_wifi_only")
+    }
+}
+
+/**
+ * Something hidden from Home: a whole [Kind.SHELF] (matched by its title, e.g. "Today's
+ * hits") or one [Kind.CARD] (an album or playlist, matched by browse ID).
+ */
+data class HiddenOnHome(val kind: Kind, val id: String, val title: String) {
+    enum class Kind { SHELF, CARD }
+
+    internal fun encode() = listOf(kind.name, id, title).joinToString(SEPARATOR)
+
+    companion object {
+        private const val SEPARATOR = "\u001F"
+
+        fun shelf(title: String) = HiddenOnHome(Kind.SHELF, title, title)
+
+        fun card(browseId: String, title: String) = HiddenOnHome(Kind.CARD, browseId, title)
+
+        internal fun decode(value: String): HiddenOnHome? {
+            val parts = value.split(SEPARATOR)
+            if (parts.size != 3) return null
+            val kind = Kind.entries.firstOrNull { it.name == parts[0] } ?: return null
+            return HiddenOnHome(kind, parts[1], parts[2])
+        }
     }
 }

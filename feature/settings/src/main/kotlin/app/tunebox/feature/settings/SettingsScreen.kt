@@ -25,10 +25,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tunebox.core.data.CacheSettings
+import app.tunebox.core.data.HiddenOnHome
 import app.tunebox.core.player.SongCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -82,6 +84,12 @@ class SettingsViewModel(
 
     fun setRegion(country: String?) {
         viewModelScope.launch { settings.setRegion(country) }
+    }
+
+    val hiddenOnHome = settings.hiddenOnHome.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun showOnHome(item: HiddenOnHome) {
+        viewModelScope.launch { settings.showOnHome(item) }
     }
 
     val autoplay = settings.autoplay.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
@@ -227,6 +235,32 @@ fun SettingsScreen(
                 },
                 onDismiss = { choosingRegion = false },
             )
+        }
+        val hidden by viewModel.hiddenOnHome.collectAsStateWithLifecycle()
+        var showingHidden by rememberSaveable { mutableStateOf(false) }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = hidden.isNotEmpty()) { showingHidden = true }
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Text("Hidden on Home", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                when (hidden.size) {
+                    0 -> "Nothing hidden. Use a shelf's ⋮ menu, or long-press an album or playlist"
+                    1 -> "1 shelf or playlist"
+                    else -> "${hidden.size} shelves and playlists"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Showing the last item closes the list for good, not just until something is hidden again.
+        LaunchedEffect(hidden.isEmpty()) {
+            if (hidden.isEmpty()) showingHidden = false
+        }
+        if (showingHidden && hidden.isNotEmpty()) {
+            HiddenOnHomeDialog(hidden, onShow = viewModel::showOnHome, onDismiss = { showingHidden = false })
         }
         SectionTitle("Song cache")
         CacheSection(
@@ -488,3 +522,29 @@ private val ThemeMode.label: String
         ThemeMode.LIGHT -> "Light"
         ThemeMode.DARK -> "Dark"
     }
+
+@Composable
+private fun HiddenOnHomeDialog(hidden: List<HiddenOnHome>, onShow: (HiddenOnHome) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Hidden on Home") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(hidden, key = { "${it.kind}:${it.id}" }) { item ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (item.kind == HiddenOnHome.Kind.SHELF) "Shelf" else "Album or playlist",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { onShow(item) }) { Text("Show") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}

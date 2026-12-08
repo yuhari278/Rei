@@ -3,17 +3,20 @@ package app.tunebox.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tunebox.core.data.AccountRepository
+import app.tunebox.core.data.HiddenOnHome
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.Settings
+import app.tunebox.core.model.HomeItem
 import app.tunebox.core.model.HomeShelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -29,11 +32,33 @@ data class HomeUiState(
 
 class HomeViewModel(
     private val repository: MusicRepository,
-    settings: Settings,
+    private val settings: Settings,
     accounts: AccountRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
-    val state: StateFlow<HomeUiState> = _state.asStateFlow()
+
+    /** Home as loaded, minus what you've hidden (shelves left empty go too). */
+    val state: StateFlow<HomeUiState> = combine(_state, settings.hiddenOnHome) { state, hidden ->
+        if (hidden.isEmpty()) return@combine state
+        val shelves = hidden.filter { it.kind == HiddenOnHome.Kind.SHELF }.mapTo(HashSet()) { it.id }
+        val cards = hidden.filter { it.kind == HiddenOnHome.Kind.CARD }.mapTo(HashSet()) { it.id }
+        state.copy(
+            shelves = state.shelves
+                .filter { it.title !in shelves }
+                .map { shelf ->
+                    shelf.copy(items = shelf.items.filterNot { it is HomeItem.CollectionItem && it.card.browseId in cards })
+                }
+                .filter { it.items.isNotEmpty() },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
+
+    fun hide(item: HiddenOnHome) {
+        viewModelScope.launch { settings.hideOnHome(item) }
+    }
+
+    fun unhide(item: HiddenOnHome) {
+        viewModelScope.launch { settings.showOnHome(item) }
+    }
     private var continuation: String? = null
     private var loadJob: Job? = null
     private var moreJob: Job? = null
