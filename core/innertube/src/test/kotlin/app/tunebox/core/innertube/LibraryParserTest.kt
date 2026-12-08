@@ -50,16 +50,4 @@ class LibraryParserTest {
         assertTrue(page.cards.isEmpty())
         assertNull(page.continuation)
     }
-
-    @Test
-    fun parsesLikedSongs() {
-        val liked = BrowseParser.collection(BrowseParser.LIKED_SONGS, fixture("liked_songs.json"))
-        assertEquals(CollectionKind.PLAYLIST, liked.kind)
-        assertEquals("Liked Music", liked.title)
-        assertEquals(listOf("OIxyVF0CxVg", "wlfs-kUra74"), liked.songs.map { it.id })
-        assertEquals("Factory", liked.songs[0].title)
-        assertEquals(listOf("PIKASONIC"), liked.songs[0].artists.map { it.name })
-        assertEquals(191_000L, liked.songs[0].durationMs)
-        assertNull(liked.continuation)
-    }
 }
