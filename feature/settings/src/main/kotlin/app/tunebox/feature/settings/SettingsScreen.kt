@@ -84,6 +84,12 @@ class SettingsViewModel(
         viewModelScope.launch { settings.setRegion(country) }
     }
 
+    val autoplay = settings.autoplay.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setAutoplay(enabled: Boolean) {
+        viewModelScope.launch { settings.setAutoplay(enabled) }
+    }
+
     val themeMode = settings.themeMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
     val cache = settings.cache.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CacheSettings())
 
@@ -186,6 +192,14 @@ fun SettingsScreen(
                 CookieManager.getInstance().removeAllCookies(null)
                 viewModel.signOut()
             },
+        )
+        SectionTitle("Playback")
+        val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+        SwitchRow(
+            title = "Autoplay",
+            summary = "When the queue ends, keep playing songs like the last one",
+            checked = autoplay,
+            onCheckedChange = viewModel::setAutoplay,
         )
         SectionTitle("Content")
         val region by viewModel.region.collectAsStateWithLifecycle()

@@ -16,6 +16,12 @@ data class SearchSuggestions(
     val songs: List<Song> = emptyList(),
 )
 
+/** Songs of a radio, and the token for more (radios don't end). */
+data class RadioPage(
+    val songs: List<Song>,
+    val continuation: String?,
+)
+
 data class ArtistRef(val id: String?, val name: String)
 
 data class AlbumRef(val id: String, val title: String)

@@ -57,6 +57,13 @@ class Settings(context: Context) {
      */
     val region: Flow<String?> = store.data.map { it[REGION] }
 
+    /** When the queue ends, keep playing songs like the last one. */
+    val autoplay: Flow<Boolean> = store.data.map { it[AUTOPLAY] ?: true }
+
+    suspend fun setAutoplay(enabled: Boolean) {
+        store.edit { it[AUTOPLAY] = enabled }
+    }
+
     suspend fun setRegion(country: String?) {
         store.edit { if (country == null) it.remove(REGION) else it[REGION] = country }
     }
@@ -84,6 +91,7 @@ class Settings(context: Context) {
     private companion object {
         val THEME = stringPreferencesKey("theme_mode")
         val REGION = stringPreferencesKey("region")
+        val AUTOPLAY = booleanPreferencesKey("autoplay")
         val CACHE_ENABLED = booleanPreferencesKey("cache_enabled")
         val PREBUFFER_COUNT = intPreferencesKey("prebuffer_count")
         val CACHE_MAX_MB = intPreferencesKey("cache_max_mb")

@@ -112,7 +112,8 @@ fun TuneboxApp(player: PlayerConnection) {
                 composable(Tab.Home.route) {
                     HomeScreen(
                         onOpenSettings = { navController.navigate(SETTINGS_ROUTE) },
-                        onPlay = { songs, index -> player.play(songs, index) },
+                        // One song from a shelf: play it, then songs like it.
+                        onPlay = { songs, index -> player.playRadio(songs[index]) },
                         onOpenCollection = { card -> navController.navigate(collectionRoute(card.browseId)) },
                     )
                 }
@@ -126,7 +127,7 @@ fun TuneboxApp(player: PlayerConnection) {
                         onPlay = player::play,
                     )
                 }
-                composable(Tab.Search.route) { SearchScreen(onPlay = player::play) }
+                composable(Tab.Search.route) { SearchScreen(onPlay = { songs, index -> player.playRadio(songs[index]) }) }
                 composable(Tab.Library.route) {
                     LibraryScreen(
                         onSignIn = { navController.navigate(LOGIN_ROUTE) },

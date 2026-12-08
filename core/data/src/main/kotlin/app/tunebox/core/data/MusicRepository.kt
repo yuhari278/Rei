@@ -3,9 +3,11 @@ package app.tunebox.core.data
 import app.tunebox.core.innertube.BrowseParser
 import app.tunebox.core.innertube.InnerTubeClient
 import app.tunebox.core.innertube.SearchParser
+import app.tunebox.core.innertube.WatchParser
 import app.tunebox.core.model.CollectionPage
 import app.tunebox.core.model.HomePage
 import app.tunebox.core.model.LibraryPage
+import app.tunebox.core.model.RadioPage
 import app.tunebox.core.model.SearchSuggestions
 import app.tunebox.core.model.SongsPage
 import app.tunebox.core.model.Song
@@ -43,6 +45,20 @@ class MusicRepository(private val innerTube: InnerTubeClient) {
         }
         return BrowseParser.libraryGridContinuation(response)
     }
+
+    /**
+     * Songs like [videoId] (YouTube Music's "Start radio"), personal when signed in. The
+     * song itself comes first in the response; it's left out here.
+     */
+    suspend fun radio(videoId: String): RadioPage {
+        val page = WatchParser.radio(
+            innerTube.next(videoId, WatchParser.radioPlaylistId(videoId), WatchParser.RADIO_PARAMS),
+        )
+        return page.copy(songs = page.songs.filter { it.id != videoId })
+    }
+
+    suspend fun radioMore(continuation: String): RadioPage =
+        WatchParser.radio(innerTube.nextContinuation(continuation))
 
     suspend fun searchSuggestions(input: String): SearchSuggestions =
         SearchParser.suggestions(innerTube.searchSuggestions(input))

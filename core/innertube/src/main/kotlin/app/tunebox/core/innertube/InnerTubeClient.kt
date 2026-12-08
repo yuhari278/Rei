@@ -76,6 +76,22 @@ class InnerTubeClient(
     suspend fun browseContinuationCommand(token: String): JsonObject =
         post("browse") { put("continuation", token) }
 
+    /** The watch page's "Up next" panel for [videoId]; with [WatchParser.RADIO_PARAMS], a radio of it. */
+    suspend fun next(videoId: String, playlistId: String? = null, params: String? = null): JsonObject =
+        post("next") {
+            put("videoId", videoId)
+            if (playlistId != null) put("playlistId", playlistId)
+            if (params != null) put("params", params)
+            put("isAudioOnly", true)
+        }
+
+    /** More of a radio, from its `nextRadioContinuationData`. */
+    suspend fun nextContinuation(token: String): JsonObject =
+        post("next") {
+            put("continuation", token)
+            put("isAudioOnly", true)
+        }
+
     private suspend fun post(
         endpoint: String,
         query: String = "",

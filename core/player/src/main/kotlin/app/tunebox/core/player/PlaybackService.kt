@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -24,7 +25,11 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import app.tunebox.core.data.CacheSettings
+import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.Settings
 import app.tunebox.core.stream.PlayerClient
 import com.google.common.util.concurrent.Futures
@@ -49,9 +54,11 @@ class PlaybackService : MediaLibraryService() {
     private val streams: StreamUrlCache by inject()
     private val songCache: SongCache by inject()
     private val settings: Settings by inject()
+    private val repository: MusicRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: MediaLibrarySession? = null
     private lateinit var prebufferer: Prebufferer
+    private lateinit var radio: Radio
 
     @Volatile
     private var cacheSettings = CacheSettings()
@@ -80,6 +87,7 @@ class PlaybackService : MediaLibraryService() {
             if (cacheSettings.enabled) cached.createDataSource() else streaming.createDataSource()
         }
         prebufferer = Prebufferer(cached, songCache, scope)
+        radio = Radio(repository, scope)
         // Start after 1 s of audio instead of the default 2.5 s, so music starts sooner.
         // Buffer whole songs (a few MB of audio; ExoPlayer's ~13 MB audio cap still
         // applies): a song that's fully loaded survives network drops, and once it is,
@@ -118,6 +126,15 @@ class PlaybackService : MediaLibraryService() {
                 if (events.containsAny(
                         Player.EVENT_MEDIA_ITEM_TRANSITION,
                         Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                    )
+                ) {
+                    radio.topUp(player)
+                }
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_TIMELINE_CHANGED,
                         Player.EVENT_IS_LOADING_CHANGED,
                         Player.EVENT_PLAYBACK_STATE_CHANGED,
                         Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
@@ -133,6 +150,12 @@ class PlaybackService : MediaLibraryService() {
                 cacheSettings = it
                 songCache.setMaxBytes(it.maxMegabytes * 1024L * 1024L)
                 prebuffer(player)
+            }
+        }
+        scope.launch {
+            settings.autoplay.collect {
+                radio.autoplay = it
+                radio.topUp(player)
             }
         }
         session = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
@@ -202,7 +225,52 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private class LibraryCallback : MediaLibrarySession.Callback {
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(START_RADIO)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        /** [START_RADIO]: replace the songs after the current one with its radio. */
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != START_RADIO.customAction) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            val current = session.player.currentMediaItem
+                ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+            radio.start(session.player, current.mediaId)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
+        /** A new queue: the old radio is over. Start the new song's radio if asked to. */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            radio.reset()
+            val start = mediaItems.getOrNull(if (startIndex == C.INDEX_UNSET) 0 else startIndex)
+            if (start?.requestMetadata?.extras?.getBoolean(EXTRA_START_RADIO) == true) {
+                // Fetching takes longer than setting the queue, so the song is current by then.
+                radio.start(mediaSession.player, start.mediaId)
+            }
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        }
+
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
@@ -236,5 +304,8 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val ROOT_ID = "root"
+
+        /** Custom command: start a radio of the current song. */
+        val START_RADIO = SessionCommand("app.tunebox.START_RADIO", Bundle.EMPTY)
     }
 }

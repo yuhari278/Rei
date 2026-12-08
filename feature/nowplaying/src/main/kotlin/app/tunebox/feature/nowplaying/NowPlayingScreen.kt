@@ -1,5 +1,6 @@
 package app.tunebox.feature.nowplaying
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -150,6 +151,13 @@ fun NowPlayingScreen(player: PlayerConnection, onCollapse: () -> Unit, modifier:
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
+                val context = LocalContext.current
+                IconButton(onClick = {
+                    player.startRadio()
+                    Toast.makeText(context, "Up next: songs like this one", Toast.LENGTH_SHORT).show()
+                }) {
+                    Icon(painterResource(R.drawable.ic_radio), contentDescription = "Start radio")
+                }
                 IconButton(onClick = { queueOpen = true }) {
                     Icon(painterResource(R.drawable.ic_queue), contentDescription = "Queue")
                 }

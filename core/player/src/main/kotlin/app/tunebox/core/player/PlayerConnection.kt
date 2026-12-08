@@ -2,13 +2,10 @@ package app.tunebox.core.player
 
 import android.content.ComponentName
 import android.content.Context
-import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import app.tunebox.core.innertube.resizedThumbnail
 import app.tunebox.core.model.Song
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -97,9 +94,23 @@ class PlayerConnection(private val context: Context) {
     fun play(songs: List<Song>, startIndex: Int, shuffle: Boolean? = null) {
         val player = controller ?: return
         if (shuffle != null) player.shuffleModeEnabled = shuffle
-        player.setMediaItems(songs.map(::mediaItemOf), startIndex, 0L)
+        player.setMediaItems(songs.map { it.toMediaItem() }, startIndex, 0L)
         player.prepare()
         player.play()
+    }
+
+    /** Play [song], followed by its radio (songs like it, added as they're loaded). */
+    fun playRadio(song: Song) {
+        val player = controller ?: return
+        player.shuffleModeEnabled = false
+        player.setMediaItems(listOf(song.toMediaItem(startRadio = true)), 0, 0L)
+        player.prepare()
+        player.play()
+    }
+
+    /** Replace the songs after the current one with a radio of it. */
+    fun startRadio() {
+        controller?.sendCustomCommand(PlaybackService.START_RADIO, Bundle.EMPTY)
     }
 
     /** Current position; read it on a timer while a progress bar is visible. */
@@ -194,19 +205,4 @@ class PlayerConnection(private val context: Context) {
             )
         }
     }
-
-    private fun mediaItemOf(song: Song): MediaItem = MediaItem.Builder()
-        .setMediaId(song.id)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(song.title)
-                .setArtist(song.artists.joinToString(", ") { it.name })
-                .setAlbumTitle(song.album?.title)
-                .setArtworkUri(song.thumbnailUrl?.let { Uri.parse(resizedThumbnail(it, 544)) })
-                .setIsPlayable(true)
-                .setIsBrowsable(false)
-                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-                .build(),
-        )
-        .build()
 }
