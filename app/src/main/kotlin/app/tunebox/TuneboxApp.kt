@@ -68,7 +68,9 @@ fun TuneboxApp(player: PlayerConnection) {
 
     Box {
         Scaffold(
-            bottomBar = {
+            bottomBar = bottomBar@{
+                // Google's sign-in page gets the whole screen: tapping away mid-sign-in would abandon it.
+                if (backStack?.destination?.route == LOGIN_ROUTE) return@bottomBar
                 Column {
                     if (playerState.hasMedia) {
                         MiniPlayer(
