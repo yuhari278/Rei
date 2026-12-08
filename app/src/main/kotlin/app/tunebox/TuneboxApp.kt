@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -109,7 +110,8 @@ fun TuneboxApp(player: PlayerConnection) {
             NavHost(
                 navController = navController,
                 startDestination = Tab.Home.route,
-                modifier = Modifier.padding(padding),
+                // Consumed, so a screen's imePadding() only adds what the keyboard covers beyond the bars.
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             ) {
                 composable(Tab.Home.route) {
                     HomeScreen(

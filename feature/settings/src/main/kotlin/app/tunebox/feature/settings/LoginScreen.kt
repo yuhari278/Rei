@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -134,8 +135,9 @@ private fun SignInPage(onSignedIn: (AuthCredentials) -> Unit) {
     DisposableEffect(Unit) {
         onDispose { webView?.destroy() }
     }
-    Column(Modifier.fillMaxSize()) {
-        if (progress < 1f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+    // The page ends above the keyboard, so the WebView scrolls the field into view by itself;
+    // otherwise Android pans the window while the page scrolls too, and the page jumps.
+    Box(Modifier.fillMaxSize().imePadding()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
@@ -175,6 +177,8 @@ private fun SignInPage(onSignedIn: (AuthCredentials) -> Unit) {
                 }
             },
         )
+        // Over the page, not above it: showing and hiding it would shift the page.
+        if (progress < 1f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
     }
 }
 
