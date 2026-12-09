@@ -2,6 +2,7 @@ package app.tunebox.core.stream
 
 import app.tunebox.core.model.AudioQuality
 import kotlinx.coroutines.CancellationException
+import java.io.IOException
 
 /**
  * Turns a YouTube video ID into a playable audio URL.
@@ -40,7 +41,11 @@ data class ResolvedStream(
     val resolvedBy: String = "",
 )
 
-/** Tries each resolver in order and returns the first success. */
+/**
+ * Tries each resolver in order and returns the first success. Null when none has a stream;
+ * but if one failed reading the network, that failure is thrown instead, so the player
+ * knows to retry rather than give up on the song.
+ */
 class StreamResolverChain(
     private val resolvers: List<StreamResolver>,
     private val log: (String) -> Unit = {},
@@ -48,6 +53,7 @@ class StreamResolverChain(
     override val name = "chain"
 
     override suspend fun resolve(videoId: String, quality: AudioQuality): ResolvedStream? {
+        var networkFailure: IOException? = null
         for (resolver in resolvers) {
             try {
                 val stream = resolver.resolve(videoId, quality)
@@ -60,8 +66,14 @@ class StreamResolverChain(
                 throw e
             } catch (e: Exception) {
                 log("$videoId: ${resolver.name} failed: ${e.message}")
+                if (networkFailure == null) networkFailure = e.ioCause()
             }
         }
+        networkFailure?.let { throw IOException("Couldn't reach YouTube for $videoId", it) }
         return null
     }
 }
+
+/** The I/O failure behind [this], if any (resolvers wrap them in their own exceptions). */
+private fun Throwable.ioCause(): IOException? =
+    generateSequence(this) { it.cause }.take(8).filterIsInstance<IOException>().firstOrNull()

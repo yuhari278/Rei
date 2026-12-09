@@ -210,7 +210,11 @@ class PlayerConnection(private val context: Context) {
             },
             isPlaying = player.isPlaying,
             isLoading = player.playbackState == Player.STATE_BUFFERING,
-            error = player.playerError?.let { it.cause?.message ?: it.errorCodeName },
+            error = player.playerError?.let { error ->
+                // The service retries these by itself once the phone is back online.
+                if (error.isNetworkFailure()) "no connection, retrying when back online"
+                else error.cause?.message ?: error.errorCodeName
+            },
         )
     }
 

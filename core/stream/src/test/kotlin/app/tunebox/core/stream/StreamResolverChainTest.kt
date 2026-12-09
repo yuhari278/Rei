@@ -4,6 +4,11 @@ import app.tunebox.core.model.AudioQuality
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import java.net.SocketTimeoutException
 import org.junit.Test
 
 class StreamResolverChainTest {
@@ -38,6 +43,16 @@ class StreamResolverChainTest {
         StreamResolverChain(listOf(first, second)).resolve("abc")
 
         assertEquals(0, second.calls)
+    }
+
+    @Test
+    fun throwsTheNetworkFailureWhenNoneWorks() = runTest {
+        val timeout = SocketTimeoutException("timeout")
+        val chain = StreamResolverChain(
+            listOf(Fake("a") { null }, Fake("b") { throw IllegalStateException("wrapped", timeout) }),
+        )
+        val thrown = assertThrows(IOException::class.java) { runBlocking { chain.resolve("abc") } }
+        assertSame(timeout, thrown.cause)
     }
 
     @Test

@@ -49,6 +49,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
+import androidx.media3.common.PlaybackException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * Owns the player. Everything that controls playback — the app's UI, the notification,
@@ -72,6 +76,10 @@ class PlaybackService : MediaLibraryService() {
 
     @Volatile
     private var cacheSettings = CacheSettings()
+
+    /** Waiting to retry a song the network failed, and how many times that's happened in a row. */
+    private var recovery: Job? = null
+    private var recoveries = 0
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -116,7 +124,9 @@ class PlaybackService : MediaLibraryService() {
                 .build(),
         )
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(dataSources).setLoadErrorHandlingPolicy(NetworkRetryPolicy()),
+            )
             .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -131,6 +141,14 @@ class PlaybackService : MediaLibraryService() {
             player.addAnalyticsListener(EventLogger("TuneboxPlayer"))
         }
         player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (error.isNetworkFailure()) resumeWhenOnline(player)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) recoveries = 0
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) recordPlay(player)
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
@@ -244,6 +262,45 @@ class PlaybackService : MediaLibraryService() {
         val next = player.nextMediaItemIndex
         if (next != C.INDEX_UNSET) add(player.getMediaItemAt(next).mediaId)
     }
+
+    /**
+     * After the player gives up on a song because of the network, carry on by itself once
+     * the phone is online again (right away if it already is). A few times at most, so a
+     * song that keeps failing doesn't loop forever; it resets once something plays.
+     */
+    private fun resumeWhenOnline(player: Player) {
+        if (recoveries >= MAX_RECOVERIES) return
+        recoveries++
+        recovery?.cancel()
+        recovery = scope.launch {
+            onlineChanges().first { it }
+            delay(RECOVERY_DELAY_MS)
+            // Unless the user did something else meanwhile (skipped, played, cleared the queue).
+            if (player.playerError != null && player.mediaItemCount > 0) {
+                Log.i("Tunebox", "back online; retrying ${player.currentMediaItem?.mediaId}")
+                player.prepare()
+            }
+        }
+    }
+
+    /** Whether the phone has a working internet connection, now and whenever it changes. */
+    private fun onlineChanges(): Flow<Boolean> = callbackFlow {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        fun online() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            }
+
+            override fun onLost(network: Network) {
+                trySend(online())
+            }
+        }
+        trySend(online())
+        connectivity.registerDefaultNetworkCallback(callback)
+        awaitClose { connectivity.unregisterNetworkCallback(callback) }
+    }.distinctUntilChanged()
 
     /** Whether the network is metered (mobile data), now and whenever it changes. */
     private fun meteredChanges(): Flow<Boolean> = callbackFlow {
@@ -369,5 +426,10 @@ class PlaybackService : MediaLibraryService() {
 
         /** Custom command: start a radio of the current song. */
         val START_RADIO = SessionCommand("app.tunebox.START_RADIO", Bundle.EMPTY)
+
+        private const val MAX_RECOVERIES = 3
+
+        /** Give a network that just came back a moment to settle. */
+        private const val RECOVERY_DELAY_MS = 1_000L
     }
 }
