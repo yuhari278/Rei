@@ -1,53 +1,55 @@
 # Tunebox
 
-A native Android client for YouTube Music, written in Kotlin with Jetpack Compose and Media3. No WebView player. Inspired by [ytm-rs](https://github.com/grapedjuice/ytm-rs) & [Metrolist](https://github.com/metrolistgroup/metrolist).
+An Android app for YouTube Music. Built with Kotlin, Jetpack Compose and Media3. Inspired by [ytm-rs](https://github.com/grapedjuice/ytm-rs) and [Metrolist](https://github.com/metrolistgroup/metrolist).
 
-> Working name. Early development: it plays music and covers the basics, but expect rough edges.
+> Early version. It works, but expect rough edges.
 
-See [ANDROID_PLAN.md](ANDROID_PLAN.md) for the architecture and roadmap.
+Plans and design: [ANDROID_PLAN.md](ANDROID_PLAN.md).
 
 ## Features
 
-- **Home**: YouTube Music's shelves for your region. Hide shelves, albums or playlists you don't want.
-- **Search**: songs and artists, with suggestions and recent searches.
-- **Albums, playlists and artist pages**: top songs, Shuffle and Mix, and each shelf's full list (all singles, all albums).
-- **Playback**: plays in the background with a notification, a queue you can reorder, shuffle and repeat.
-- **Radio and autoplay**: tap a song to play it followed by similar songs. When the queue ends, songs like the last one keep playing (you can turn this off).
-- **Song menu**: Start radio, Play next, Add to queue, Save to playlist, Go to artist, Go to album.
-- **Sign in** with your Google account for your library, likes and playlists:
-  - Like songs.
-  - Save songs to your playlists, and remove them from your own playlists.
-- **Song cache**: played songs stay on the phone and the next ones download ahead, so they start instantly.
-- **Audio quality**: High, Normal or Low, set separately for Wi-Fi and mobile data.
-- **Themes**: light, dark, or follow the phone.
+- **Home**: music picked for you. Hide what you don't want.
+- **Search**: songs and artists, with suggestions.
+- **Albums, playlists and artists**: play, shuffle, or see everything.
+- **Player**: plays in the background. Reorder the queue, shuffle, repeat.
+- **Radio**: similar songs keep playing after yours end.
+- **Song menu**: play next, add to queue, save to playlist, download, and more.
+- **Downloads**: save songs, albums and playlists. They play with no internet.
+- **History**: songs you played, from the clock icon in Library.
+- **Library**: your downloads, albums and playlists.
+- **Sign in** with Google to like songs and edit your playlists.
+- **Fast start**: songs you play are cached, and the next ones load ahead.
+- **Network drops**: playback waits and carries on when you're back online.
+- **Audio quality**: High, Normal or Low, for Wi-Fi and mobile data.
+- **Themes**: light, dark, or match the phone.
 
-## Building
+## Build
 
-Requires JDK 17+ (Android Studio's bundled JDK works) and the Android SDK with API 37. Runs on Android 8.0 (API 26) and later.
+You need JDK 17+ (Android Studio's works) and the Android SDK (API 37). The app runs on Android 8.0 and later.
 
 ```bash
 ./gradlew assembleDebug test lintDebug
 ```
 
-This is the same check CI runs on every push. The debug APK is written to `app/build/outputs/apk/debug/` and installs as `app.tunebox.debug`, beside a release build. Or open the folder in Android Studio.
+CI runs the same check. The APK goes to `app/build/outputs/apk/debug/` and installs as `app.tunebox.debug`.
 
-## Project layout
+## Modules
 
-| Module | Purpose |
+| Module | What it does |
 |---|---|
-| `app` | Activity, navigation, dependency injection (Koin) |
-| `core:model` | Plain data classes (Song, Album, Artist, Playlist) |
-| `core:innertube` | YouTube Music InnerTube API client and response parsers |
-| `core:stream` | Resolves video IDs to playable audio URLs, with fallbacks |
-| `core:data` | Repositories and settings |
-| `core:player` | Media3 playback service, song cache, radio, and the UI's connection to it |
-| `core:ui` | Theme and shared Compose components (song rows, shelves, the song menu) |
-| `feature:home` | Home shelves |
-| `feature:search` | Search and suggestions |
+| `app` | Starts the app and links the screens |
+| `core:model` | Basic data: songs, albums, artists, playlists |
+| `core:innertube` | Talks to YouTube Music |
+| `core:stream` | Finds the audio for each song |
+| `core:data` | Settings, downloads list and history |
+| `core:player` | Playback, cache and downloads |
+| `core:ui` | Shared look and parts |
+| `feature:home` | Home |
+| `feature:search` | Search |
 | `feature:collection` | Album and playlist pages |
-| `feature:artist` | Artist pages and their full shelf lists |
-| `feature:library` | Your library, likes and Save to playlist |
-| `feature:nowplaying` | The player and queue |
+| `feature:artist` | Artist pages |
+| `feature:library` | Library, downloads and history |
+| `feature:nowplaying` | Player and queue |
 | `feature:settings` | Settings and sign-in |
 
 ## License
