@@ -135,3 +135,12 @@ data class LibraryPage(
     val continuationIsCommand: Boolean = false,
 )
 
+
+/** Where a song's download is at. */
+data class DownloadStatus(
+    val state: State,
+    /** 0-100 while downloading, when known. */
+    val percent: Float? = null,
+) {
+    enum class State { QUEUED, DOWNLOADING, DONE, FAILED }
+}

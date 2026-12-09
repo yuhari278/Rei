@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -33,6 +34,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tunebox.core.ui.LocalBottomBarPadding
+import app.tunebox.core.model.Song
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunebox.core.innertube.BrowseParser
 import app.tunebox.core.model.CollectionCard
@@ -41,25 +45,41 @@ import app.tunebox.core.ui.PlaceholderScreen
 import app.tunebox.core.ui.R
 import org.koin.compose.viewmodel.koinViewModel
 
-/** [onOpenCollection]: open an album or playlist page by browse ID. */
+/**
+ * [onOpenCollection]: open an album or playlist page by browse ID. [onPlay]: play
+ * downloaded songs from an index, with shuffle on/off.
+ */
 @Composable
 fun LibraryScreen(
     onSignIn: () -> Unit,
     onOpenCollection: (browseId: String) -> Unit,
+    onOpenHistory: () -> Unit,
+    onPlay: (songs: List<Song>, index: Int, shuffle: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val downloaded by viewModel.downloadedCollections.collectAsStateWithLifecycle()
     Column(modifier.fillMaxSize()) {
-        Text(
-            "Library",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 12.dp),
-        )
-        when (state.signedIn) {
-            null -> Unit
-            false -> SignedOut(onSignIn)
-            true -> SignedIn(state, viewModel, onOpenCollection)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 24.dp, top = 8.dp, end = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = onOpenHistory) {
+                Icon(painterResource(R.drawable.ic_history_list), contentDescription = "History")
+            }
+        }
+        PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
+            LibraryTab.entries.forEach { tab ->
+                Tab(selected = tab == state.tab, onClick = { viewModel.selectTab(tab) }, text = { Text(tab.label) })
+            }
+        }
+        // Downloads are on the phone, signed in or not; the rest is the account's.
+        when {
+            state.tab == LibraryTab.Downloads -> DownloadedSongs(onPlay)
+            state.signedIn == false -> SignedOut(onSignIn)
+            state.signedIn == true -> AccountTab(state, viewModel, downloaded, onOpenCollection)
         }
     }
 }
@@ -83,18 +103,19 @@ private fun SignedOut(onSignIn: () -> Unit) {
 }
 
 @Composable
-private fun SignedIn(state: LibraryUiState, viewModel: LibraryViewModel, onOpenCollection: (String) -> Unit) {
-    PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
-        LibraryTab.entries.forEach { tab ->
-            Tab(selected = tab == state.tab, onClick = { viewModel.selectTab(tab) }, text = { Text(tab.label) })
-        }
-    }
+private fun AccountTab(
+    state: LibraryUiState,
+    viewModel: LibraryViewModel,
+    downloaded: Set<String>,
+    onOpenCollection: (String) -> Unit,
+) {
     val content = state.tabs[state.tab] ?: TabContent(loading = true)
     val page = content.page
     when {
         page != null -> Cards(
             tab = state.tab,
             cards = page.cards,
+            downloaded = downloaded,
             loadingMore = content.loadingMore,
             onOpen = onOpenCollection,
             onNearEnd = viewModel::loadMore,
@@ -119,6 +140,7 @@ private fun SignedIn(state: LibraryUiState, viewModel: LibraryViewModel, onOpenC
 private fun Cards(
     tab: LibraryTab,
     cards: List<CollectionCard>,
+    downloaded: Set<String>,
     loadingMore: Boolean,
     onOpen: (String) -> Unit,
     onNearEnd: () -> Unit,
@@ -133,13 +155,17 @@ private fun Cards(
     LaunchedEffect(nearEnd, cards.size) {
         if (nearEnd) onNearEnd()
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current),
+    ) {
         if (tab == LibraryTab.Playlists) {
             item(key = "liked") { LikedSongsRow(onClick = { onOpen(BrowseParser.LIKED_SONGS) }) }
         }
         // YouTube lists "Liked music" among the playlists too; the row above covers it.
         items(cards.filterNot { it.browseId == BrowseParser.LIKED_SONGS }, key = { it.browseId }) { card ->
-            CardRow(card, onClick = { onOpen(card.browseId) })
+            CardRow(card, downloaded = card.browseId in downloaded, onClick = { onOpen(card.browseId) })
         }
         if (cards.isEmpty() && tab == LibraryTab.Albums) {
             item(key = "empty") {
@@ -183,7 +209,7 @@ private fun LikedSongsRow(onClick: () -> Unit) {
 }
 
 @Composable
-private fun CardRow(card: CollectionCard, onClick: () -> Unit) {
+private fun CardRow(card: CollectionCard, downloaded: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -191,13 +217,23 @@ private fun CardRow(card: CollectionCard, onClick: () -> Unit) {
         Artwork(url = card.thumbnailUrl, size = 56.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(card.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                card.subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (downloaded) {
+                    Icon(
+                        painterResource(R.drawable.ic_download_done),
+                        contentDescription = "Downloaded",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 4.dp).size(16.dp),
+                    )
+                }
+                Text(
+                    card.subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

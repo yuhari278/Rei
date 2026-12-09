@@ -69,8 +69,10 @@ class StreamUrlCache(private val resolver: StreamResolver) {
     }
 
     /** Blocking: called on ExoPlayer's loading thread. */
-    fun get(videoId: String): ResolvedStream {
-        val quality = qualityOf(videoId)
+    fun get(videoId: String): ResolvedStream = get(videoId, qualityOf(videoId))
+
+    /** Blocking: [videoId] at [quality], without pinning it (downloads). */
+    fun get(videoId: String, quality: AudioQuality): ResolvedStream {
         val key = "$videoId@$quality"
         cache[key]?.takeIf { it.isFresh() }?.let { return it }
         val started = System.nanoTime()
@@ -98,7 +100,15 @@ class StreamUrlCache(private val resolver: StreamResolver) {
         fun songUri(videoId: String): Uri =
             Uri.Builder().scheme(SCHEME).authority("song").appendQueryParameter("id", videoId).build()
 
+        /** A download's URI: always fetched at [quality], whatever is playing. */
+        fun songUri(videoId: String, quality: AudioQuality): Uri =
+            songUri(videoId).buildUpon().appendQueryParameter("q", quality.name).build()
+
         fun videoIdOf(uri: Uri): String? =
             if (uri.scheme == SCHEME) uri.getQueryParameter("id") else null
+
+        /** The fixed quality of a download URI; null for songs being played. */
+        fun qualityOf(uri: Uri): AudioQuality? =
+            uri.getQueryParameter("q")?.let { q -> AudioQuality.entries.firstOrNull { it.name == q } }
     }
 }

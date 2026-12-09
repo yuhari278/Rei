@@ -6,9 +6,12 @@ import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.SearchHistory
 import app.tunebox.core.data.Settings
 import app.tunebox.core.data.deviceCountry
+import app.tunebox.core.data.LocalLibrary
 import app.tunebox.core.innertube.InnerTubeClient
 import app.tunebox.core.innertube.VisitorData
 import app.tunebox.core.player.PlayerConnection
+import app.tunebox.core.player.Downloads
+import app.tunebox.core.player.Media3Database
 import app.tunebox.core.player.SongCache
 import app.tunebox.core.player.StreamUrlCache
 import app.tunebox.core.stream.NewPipeResolver
@@ -19,6 +22,8 @@ import app.tunebox.feature.artist.ArtistViewModel
 import app.tunebox.feature.artist.GridViewModel
 import app.tunebox.feature.collection.CollectionViewModel
 import app.tunebox.feature.home.HomeViewModel
+import app.tunebox.feature.library.DownloadsViewModel
+import app.tunebox.feature.library.HistoryViewModel
 import app.tunebox.feature.library.LibraryViewModel
 import app.tunebox.feature.library.SongAccountViewModel
 import app.tunebox.feature.search.SearchViewModel
@@ -75,11 +80,14 @@ private val dataModule = module {
     single { SearchHistory(androidContext()) }
     single { AccountStore(androidContext()) }
     single { AccountRepository(get(), get()) }
+    single { LocalLibrary.create(androidContext()) }
 }
 
 private val playerModule = module {
     single { PlayerConnection(androidContext()) }
-    single { SongCache(androidContext()) }
+    single { Media3Database(androidContext()) }
+    single { SongCache(androidContext(), get()) }
+    single { Downloads(androidContext(), get(), get(), get(), get(), get()) }
 }
 
 private val viewModelModule = module {
@@ -90,8 +98,10 @@ private val viewModelModule = module {
     viewModel { params -> GridViewModel(params.get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), deviceCountry(androidContext())) }
     viewModel { LoginViewModel(get()) }
-    viewModel { LibraryViewModel(get(), get()) }
+    viewModel { LibraryViewModel(get(), get(), get()) }
     viewModel { SongAccountViewModel(get(), get()) }
+    viewModel { DownloadsViewModel(get(), get()) }
+    viewModel { HistoryViewModel(get()) }
 }
 
 val appModules = listOf(networkModule, streamModule, dataModule, playerModule, viewModelModule)

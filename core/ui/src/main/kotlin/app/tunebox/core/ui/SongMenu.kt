@@ -8,10 +8,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import app.tunebox.core.innertube.BrowseParser
+import app.tunebox.core.model.DownloadStatus
 import app.tunebox.core.model.Song
 
 /** What a song's menu can do. Provided once by the app, so every song row gets the menu. */
@@ -23,10 +26,18 @@ class SongActions(
     val openAlbum: (browseId: String) -> Unit,
     /** Null when signed out. */
     val saveToPlaylist: ((Song) -> Unit)? = null,
+    val download: (Song) -> Unit = {},
+    val removeDownload: (Song) -> Unit = {},
 )
 
 /** Null (no menu) unless the app provides it. */
 val LocalSongActions = staticCompositionLocalOf<SongActions?> { null }
+
+/** Room the floating mini player and tab bar take at the bottom; pages end their lists with it. */
+val LocalBottomBarPadding = compositionLocalOf { 0.dp }
+
+/** Every download by video ID, for menus and rows to show. */
+val LocalDownloadStates = compositionLocalOf<Map<String, DownloadStatus>> { emptyMap() }
 
 /**
  * A ⋮ button that opens [SongMenu]; the row owns [open] so a long-press can open it too.
@@ -80,6 +91,13 @@ fun SongMenu(
         item("Add to queue") {
             actions.addToQueue(song)
             Toast.makeText(context, "Added to queue", Toast.LENGTH_SHORT).show()
+        }
+        when (LocalDownloadStates.current[song.id]?.state) {
+            null, DownloadStatus.State.FAILED -> item("Download") {
+                actions.download(song)
+                Toast.makeText(context, "Downloading", Toast.LENGTH_SHORT).show()
+            }
+            else -> item("Remove download") { actions.removeDownload(song) }
         }
         actions.saveToPlaylist?.let { save -> item("Save to playlist") { save(song) } }
         onRemoveFromPlaylist?.let { remove -> item("Remove from playlist") { remove() } }

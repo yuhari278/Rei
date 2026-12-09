@@ -44,6 +44,8 @@ import app.tunebox.core.ui.ArtistRow
 import app.tunebox.core.ui.PlaceholderScreen
 import app.tunebox.core.ui.SongRow
 import org.koin.compose.viewmodel.koinViewModel
+import app.tunebox.core.ui.LocalBottomBarPadding
+import androidx.compose.foundation.layout.PaddingValues
 
 /** [onPlay]: play these songs, starting at the given index. [onOpenArtist]: by channel ID. */
 @Composable
@@ -134,7 +136,7 @@ fun SearchScreen(
                 if (results.songs.isEmpty() && results.artists.isEmpty()) {
                     PlaceholderScreen(title = "Nothing found", note = "Try different words")
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current)) {
                         if (results.artists.isNotEmpty()) {
                             item(key = "artists-title") { SectionTitle("Artists", Modifier.padding(start = 16.dp)) }
                             items(results.artists, key = { "a:${it.id}" }) { artist ->
@@ -167,7 +169,7 @@ private fun StartPage(
         PlaceholderScreen(title = "Search", note = "Find songs and artists")
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current)) {
         item(key = "history-title") {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Recent searches", Modifier.weight(1f))
@@ -212,7 +214,7 @@ private fun Suggestions(
     onOpenArtist: (browseId: String) -> Unit,
 ) {
     val fresh = suggestions.queries.filterNot { query -> pastSearches.any { it.equals(query, ignoreCase = true) } }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current)) {
         items(pastSearches, key = { "h:$it" }) { query ->
             QueryRow(
                 icon = R.drawable.ic_history,

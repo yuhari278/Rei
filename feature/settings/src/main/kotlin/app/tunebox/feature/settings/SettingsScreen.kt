@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
+import app.tunebox.core.ui.LocalBottomBarPadding
 
 class SettingsViewModel(
     private val settings: Settings,
@@ -171,7 +172,12 @@ fun SettingsScreen(
         viewModel.refreshCacheUsage()
         onPauseOrDispose { }
     }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBottomBarPadding.current),
+    ) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")

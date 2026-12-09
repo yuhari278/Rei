@@ -31,6 +31,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import app.tunebox.core.data.CacheSettings
+import app.tunebox.core.data.LocalLibrary
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.Settings
 import app.tunebox.core.stream.PlayerClient
@@ -62,6 +63,8 @@ class PlaybackService : MediaLibraryService() {
     private val songCache: SongCache by inject()
     private val settings: Settings by inject()
     private val repository: MusicRepository by inject()
+    private val library: LocalLibrary by inject()
+    private val downloads: Downloads by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: MediaLibrarySession? = null
     private lateinit var prebufferer: Prebufferer
@@ -90,10 +93,12 @@ class PlaybackService : MediaLibraryService() {
             .setCacheKeyFactory(SongCache.keyFactory(streams))
             .setUpstreamDataSourceFactory(streaming)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        val dataSources = DataSource.Factory {
+        val notDownloaded = DataSource.Factory {
             if (cacheSettings.enabled) cached.createDataSource() else streaming.createDataSource()
         }
-        prebufferer = Prebufferer(cached, songCache, streams, scope)
+        // Downloaded songs play from their download, even offline.
+        val dataSources = DownloadedFirstDataSource.Factory(downloads, notDownloaded)
+        prebufferer = Prebufferer(cached, songCache, streams, scope, isDownloaded = downloads::isDownloaded)
         radio = Radio(repository, scope)
         // Start after 1 s of audio instead of the default 2.5 s, so music starts sooner.
         // Buffer whole songs (a few MB of audio; ExoPlayer's ~13 MB audio cap still
@@ -127,6 +132,7 @@ class PlaybackService : MediaLibraryService() {
         }
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) recordPlay(player)
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
                     streams.unpinAllBut(currentAndNext(player))
                     prefetchNext(player)
@@ -180,6 +186,20 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         session = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
+    }
+
+    /** Add the song that's starting to the listening history. */
+    private fun recordPlay(player: Player) {
+        val song = player.currentMediaItem?.toSong() ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                library.recordPlay(song)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Tunebox", "history not saved: ${e.message}")
+            }
+        }
     }
 
     /** Resolve the next song's URL early: cheap, and saves ~200 ms when the cache misses. */
