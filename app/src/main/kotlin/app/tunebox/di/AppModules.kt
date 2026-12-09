@@ -12,6 +12,7 @@ import app.tunebox.core.innertube.VisitorData
 import app.tunebox.core.player.PlayerConnection
 import app.tunebox.core.player.Downloads
 import app.tunebox.core.player.Media3Database
+import app.tunebox.core.player.NowPlaying
 import app.tunebox.core.player.SongCache
 import app.tunebox.core.player.StreamUrlCache
 import app.tunebox.core.stream.NewPipeResolver
@@ -87,6 +88,7 @@ private val playerModule = module {
     single { PlayerConnection(androidContext()) }
     single { Media3Database(androidContext()) }
     single { SongCache(androidContext(), get()) }
+    single { NowPlaying() }
     single { Downloads(androidContext(), get(), get(), get(), get(), get(), get()) }
 }
 
