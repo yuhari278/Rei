@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.tunebox.core.model.AudioQuality
+import app.tunebox.core.model.MiniPlayerStyle
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -119,8 +120,25 @@ class Settings(context: Context) {
         store.edit { it[THEME] = mode.name }
     }
 
+    val miniPlayerStyle: Flow<MiniPlayerStyle> = store.data.map { prefs ->
+        MiniPlayerStyle.entries.firstOrNull { it.name == prefs[MINI_PLAYER_STYLE] } ?: MiniPlayerStyle.PILLS
+    }
+
+    /** Home's quick picks as a grid of big covers (on) or a list of songs (off). */
+    val quickPicksGrid: Flow<Boolean> = store.data.map { it[QUICK_PICKS_GRID] ?: true }
+
+    suspend fun setQuickPicksGrid(grid: Boolean) {
+        store.edit { it[QUICK_PICKS_GRID] = grid }
+    }
+
+    suspend fun setMiniPlayerStyle(style: MiniPlayerStyle) {
+        store.edit { it[MINI_PLAYER_STYLE] = style.name }
+    }
+
     private companion object {
         val THEME = stringPreferencesKey("theme_mode")
+        val MINI_PLAYER_STYLE = stringPreferencesKey("mini_player_style")
+        val QUICK_PICKS_GRID = booleanPreferencesKey("quick_picks_grid")
         val REGION = stringPreferencesKey("region")
         val AUTOPLAY = booleanPreferencesKey("autoplay")
         val WIFI_QUALITY = stringPreferencesKey("audio_quality_wifi")

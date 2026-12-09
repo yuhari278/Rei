@@ -46,7 +46,9 @@ object BrowseParser {
         homeSections(response.path("continuationContents", "sectionListContinuation"))
 
     private fun homeSections(sectionList: JsonElement?): HomePage = HomePage(
-        shelves = sectionList.path("contents").array().mapNotNull { shelf(it.path("musicCarouselShelfRenderer")) },
+        shelves = sectionList.path("contents").array().mapNotNull { section ->
+            shelf(section.path("musicCarouselShelfRenderer")) ?: quickPicks(section.path("musicGridCarouselShelfViewModel"))
+        },
         continuation = sectionList.path("continuations", 0, "nextContinuationData", "continuation").string(),
     )
 
@@ -64,7 +66,35 @@ object BrowseParser {
                 ?.let { HomeItem.SongItem(it) }
                 ?: twoRowItem(item.path("musicTwoRowItemRenderer"))
         }
-        return if (title.isBlank() || items.isEmpty()) null else HomeShelf(title, items, more)
+        if (title.isBlank() || items.isEmpty()) return null
+        // Video shelves say so on their cards: a 16:9 thumbnail.
+        val wide = shelf.path("contents", 0, "musicTwoRowItemRenderer", "aspectRatio").string().orEmpty().contains("16_9")
+        val videos = wide && items.all { it is HomeItem.SongItem }
+        return HomeShelf(title, items, more, if (videos) HomeShelf.Style.VIDEOS else HomeShelf.Style.NORMAL)
+    }
+
+    /**
+     * Home's top grid (`musicGridCarouselShelfViewModel` of `lockupViewModel`s): the songs
+     * (and a playlist or two) you play often. It comes without a title.
+     */
+    private fun quickPicks(shelf: JsonElement?): HomeShelf? {
+        shelf ?: return null
+        val items = shelf.path("contents").array().mapNotNull { item ->
+            val lockup = item.path("lockupViewModel") ?: return@mapNotNull null
+            val title = lockup.path("metadata", "lockupMetadataViewModel", "title", "content").string()
+                ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val thumbnail = lockup.path("contentImage", "thumbnailViewModel", "image", "sources").array()
+                .maxByOrNull { it.path("width").string()?.toIntOrNull() ?: 0 }
+                ?.path("url").string()
+            val command = lockup.path("rendererContext", "commandContext", "onTap", "innertubeCommand")
+            command.path("watchEndpoint", "videoId").string()?.let { videoId ->
+                return@mapNotNull HomeItem.SongItem(Song(id = videoId, title = title, artists = emptyList(), thumbnailUrl = thumbnail))
+            }
+            val browseId = command.path("browseEndpoint", "browseId").string() ?: return@mapNotNull null
+            val kind = if (browseId.startsWith("MPRE")) CollectionKind.ALBUM else CollectionKind.PLAYLIST
+            HomeItem.CollectionItem(CollectionCard(browseId, kind, title, subtitle = "", thumbnailUrl = thumbnail))
+        }
+        return if (items.isEmpty()) null else HomeShelf(QUICK_PICKS_TITLE, items, style = HomeShelf.Style.QUICK_PICKS)
     }
 
     /** A page of cards (`gridRenderer`), like an artist's discography (`MPAD…`). */
@@ -160,6 +190,9 @@ object BrowseParser {
 
     /** The liked songs playlist ("Your likes"). */
     const val LIKED_SONGS = "VLLM"
+
+    /** Home's top grid has no title of its own; this is what Tunebox calls it. */
+    const val QUICK_PICKS_TITLE = "Quick picks"
 
     /** The first page of a library grid. */
     fun libraryGrid(response: JsonObject): LibraryPage {

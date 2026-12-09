@@ -91,7 +91,9 @@ fun CollectionScreen(
             page != null -> Songs(
                 page,
                 state.loadingMore,
+                state.loadingAll,
                 onPlay,
+                onPlayAll = { shuffle -> viewModel.playAll(shuffle, onPlay) },
                 onOpenArtist,
                 onNearEnd = viewModel::loadMore,
                 onRemove = viewModel::remove,
@@ -122,7 +124,9 @@ fun CollectionScreen(
 private fun Songs(
     page: CollectionPage,
     loadingMore: Boolean,
+    loadingAll: Boolean,
     onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
+    onPlayAll: (shuffle: Boolean) -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
     onNearEnd: () -> Unit,
     onRemove: (Song) -> Unit,
@@ -145,8 +149,9 @@ private fun Songs(
         item(key = "header") {
             Header(
                 page = page,
-                onPlay = { onPlay(songs, 0, false) },
-                onShuffle = { onPlay(songs, songs.indices.random(), true) },
+                loadingAll = loadingAll,
+                onPlay = { onPlayAll(false) },
+                onShuffle = { onPlayAll(true) },
                 onOpenArtist = onOpenArtist,
                 onDownload = { onDownload(page) },
                 onRemoveDownloads = { onRemoveDownloads(page) },
@@ -177,6 +182,7 @@ private fun Songs(
 @Composable
 private fun Header(
     page: CollectionPage,
+    loadingAll: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
@@ -224,12 +230,17 @@ private fun Header(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(onClick = onPlay) {
-                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Button(onClick = onPlay, enabled = !loadingAll) {
+                    // A long playlist loads the rest of its songs first.
+                    if (loadingAll) {
+                        CircularProgressIndicator(Modifier.size(ButtonDefaults.IconSize), strokeWidth = 2.dp)
+                    } else {
+                        Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    }
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Play")
                 }
-                OutlinedButton(onClick = onShuffle) {
+                OutlinedButton(onClick = onShuffle, enabled = !loadingAll) {
                     Icon(painterResource(R.drawable.ic_shuffle), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Shuffle")

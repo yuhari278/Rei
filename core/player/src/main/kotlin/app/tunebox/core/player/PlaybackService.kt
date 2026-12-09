@@ -165,7 +165,10 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
-                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) recordPlay(player)
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                    recordPlay(player)
+                    fillInDetails(player)
+                }
                 if (events.containsAny(
                         Player.EVENT_MEDIA_METADATA_CHANGED,
                         Player.EVENT_IS_PLAYING_CHANGED,
@@ -228,6 +231,33 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         session = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
+    }
+
+    /**
+     * A song that came with only its title (Home's quick picks) gets its artist, album and
+     * length looked up once it plays, and the queue item updated in place: same stream, so
+     * playback carries on. History is saved again with the details.
+     */
+    private fun fillInDetails(player: Player) {
+        val item = player.currentMediaItem ?: return
+        if (!item.mediaMetadata.artist.isNullOrBlank()) return
+        val videoId = item.mediaId
+        scope.launch {
+            val song = try {
+                repository.songDetails(videoId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Tunebox", "song details not loaded: ${e.message}")
+                null
+            } ?: return@launch
+            // The queue may have moved on meanwhile: update the item wherever it is now.
+            val index = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == videoId } ?: return@launch
+            val current = player.getMediaItemAt(index)
+            val filled = song.copy(thumbnailUrl = song.thumbnailUrl ?: current.toSong()?.thumbnailUrl).toMediaItem()
+            player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(filled.mediaMetadata).build())
+            if (player.currentMediaItemIndex == index) recordPlay(player)
+        }
     }
 
     /** Tell the widgets what's playing; fetches the artwork when the song changes. */

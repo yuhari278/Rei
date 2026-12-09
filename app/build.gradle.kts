@@ -25,6 +25,14 @@ android {
             // Turn on R8 (with keep rules for kotlinx.serialization) before the first release.
             isMinifyEnabled = false
         }
+        // The debug app (same ID, key and data) built for speed: not debuggable, so the
+        // phone compiles it ahead of time like a store app. For using the app day to day;
+        // debug builds of Compose apps run noticeably slower.
+        create("fast") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            matchingFallbacks += "debug"
+        }
     }
 
     compileOptions {

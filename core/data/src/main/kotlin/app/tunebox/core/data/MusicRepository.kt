@@ -1,6 +1,11 @@
 package app.tunebox.core.data
 
 import app.tunebox.core.innertube.BrowseParser
+import app.tunebox.core.innertube.LrcLibClient
+import app.tunebox.core.innertube.LyricsParser
+import app.tunebox.core.model.Lyrics
+import app.tunebox.core.model.LyricsRequest
+import kotlinx.coroutines.CancellationException
 import app.tunebox.core.innertube.InnerTubeClient
 import app.tunebox.core.innertube.SearchParser
 import app.tunebox.core.innertube.WatchParser
@@ -25,7 +30,10 @@ import app.tunebox.core.model.HomeShelf
  * The single place screens get music data from: combines the network (InnerTube) with
  * the local database (Room, later in Phase 1).
  */
-class MusicRepository(private val innerTube: InnerTubeClient) {
+class MusicRepository(
+    private val innerTube: InnerTubeClient,
+    private val lrcLib: LrcLibClient,
+) {
     suspend fun searchSongs(query: String): List<Song> =
         SearchParser.songs(innerTube.search(query, params = SearchParser.SONGS_FILTER))
 
@@ -72,6 +80,83 @@ class MusicRepository(private val innerTube: InnerTubeClient) {
         return page.copy(songs = page.songs.filter { it.id != videoId })
     }
 
+    /**
+     * A song's details (artists, album, length) from its watch page, for songs that came
+     * with only a title, like Home's quick picks.
+     */
+    suspend fun songDetails(videoId: String): Song? = WatchParser.radio(
+        innerTube.next(videoId, WatchParser.radioPlaylistId(videoId), WatchParser.RADIO_PARAMS),
+    ).songs.firstOrNull { it.id == videoId }
+
+    /** Lyrics looked up this session by video ID; null when a song has none. */
+    private val lyricsCache = object : LinkedHashMap<String, Lyrics?>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lyrics?>) = size > LYRICS_CACHED
+    }
+
+    /**
+     * A song's lyrics: synced from LRCLIB if it has them, else YouTube Music's plain ones,
+     * else LRCLIB's plain ones. Null if there are none. Throws if nothing was found and a
+     * source couldn't be reached, so it can be tried again.
+     */
+    suspend fun lyrics(request: LyricsRequest): Lyrics? {
+        synchronized(lyricsCache) {
+            if (lyricsCache.containsKey(request.videoId)) return lyricsCache[request.videoId]
+        }
+        var failure: Exception? = null
+        suspend fun <T> attempt(block: suspend () -> T?): T? = try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+            null
+        }
+        val lrc = attempt { lrcLibLyrics(request) }
+        val found = lrc?.takeIf { it.synced }
+            ?: attempt { youTubeLyrics(request.videoId) }
+            ?: lrc
+        if (found == null && failure != null) throw failure!!
+        synchronized(lyricsCache) { lyricsCache[request.videoId] = found }
+        return found
+    }
+
+    /** LRCLIB: the exact match, else the best search result of about the same length. */
+    private suspend fun lrcLibLyrics(request: LyricsRequest): Lyrics? {
+        val seconds = request.durationMs?.let { it / 1000 }
+        if (request.artist != null && request.album != null && seconds != null) {
+            LyricsParser.lrcLib(lrcLib.get(request.title, request.artist!!, request.album!!, seconds))?.let { return it }
+        }
+        val title = searchableTitle(request.title, request.artist)
+        val results = lrcLib.search(title, request.artist).ifEmpty {
+            if (request.artist != null) lrcLib.search(title, null) else emptyList()
+        }
+        // Same song, same length: a live or extended version's timings would be off.
+        val sameLength = results.filter { track ->
+            val length = LyricsParser.lrcLibDuration(track)
+            seconds == null || length == null || kotlin.math.abs(length - seconds) <= LENGTH_SLACK_SEC
+        }
+        return sameLength.firstNotNullOfOrNull { LyricsParser.lrcLib(it, allowPlain = false) }
+            ?: sameLength.firstNotNullOfOrNull { LyricsParser.lrcLib(it) }
+    }
+
+    private suspend fun youTubeLyrics(videoId: String): Lyrics? {
+        val browseId = LyricsParser.lyricsBrowseId(innerTube.next(videoId)) ?: return null
+        return LyricsParser.youTube(innerTube.browse(browseId))
+    }
+
+    /**
+     * A video title as a song title: without "(Official MV)", "[Lyrics]" and the like, and
+     * without "Artist - " in front.
+     */
+    private fun searchableTitle(title: String, artist: String?): String {
+        var cleaned = title.replace(BRACKETED, " ").replace(Regex("\\s+"), " ").trim()
+        if (artist != null) {
+            val prefix = "$artist - "
+            if (cleaned.startsWith(prefix, ignoreCase = true)) cleaned = cleaned.substring(prefix.length)
+        }
+        return cleaned.ifBlank { title }
+    }
+
     suspend fun artist(browseId: String): ArtistPage = BrowseParser.artist(browseId, innerTube.browse(browseId))
 
     /** The songs of a watch-page list, like an artist's Shuffle or Mix. */
@@ -112,4 +197,10 @@ class MusicRepository(private val innerTube: InnerTubeClient) {
 
     suspend fun searchSuggestions(input: String): SearchSuggestions =
         SearchParser.suggestions(innerTube.searchSuggestions(input))
+
+    private companion object {
+        const val LYRICS_CACHED = 50
+        const val LENGTH_SLACK_SEC = 3
+        val BRACKETED = Regex("""[(\[【（「][^)\]】）」]*[)\]】）」]""")
+    }
 }

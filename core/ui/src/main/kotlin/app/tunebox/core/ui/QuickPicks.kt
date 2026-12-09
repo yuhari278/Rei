@@ -1,0 +1,161 @@
+package app.tunebox.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.tunebox.core.model.CollectionCard
+import app.tunebox.core.model.HomeItem
+import app.tunebox.core.model.Song
+import coil3.compose.AsyncImage
+
+/**
+ * Quick picks: square covers with the title on them, three by three, swiped a page at a
+ * time with dots under them. A song plays the shelf's songs from it; a playlist opens.
+ */
+@Composable
+internal fun QuickPicksGrid(
+    items: List<HomeItem>,
+    onPlay: (songs: List<Song>, index: Int) -> Unit,
+    onOpenCollection: (CollectionCard) -> Unit,
+) {
+    val songs = items.filterIsInstance<HomeItem.SongItem>().map { it.song }
+    val pages = items.chunked(PER_PAGE)
+    val pager = rememberPagerState { pages.size }
+    Column {
+        HorizontalPager(
+            state = pager,
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            pageSpacing = 12.dp,
+            verticalAlignment = Alignment.Top,
+        ) { page ->
+            Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
+                pages[page].chunked(COLUMNS).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                        row.forEach { item ->
+                            Tile(item, Modifier.weight(1f)) {
+                                when (item) {
+                                    is HomeItem.SongItem -> onPlay(songs, songs.indexOf(item.song))
+                                    is HomeItem.CollectionItem -> onOpenCollection(item.card)
+                                    is HomeItem.ArtistItem -> Unit
+                                }
+                            }
+                        }
+                        // Keep a short last row's tiles the same size as the others.
+                        repeat(COLUMNS - row.size) { Box(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        if (pages.size > 1) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                repeat(pages.size) { i ->
+                    val color = MaterialTheme.colorScheme.onSurface.let { if (i == pager.currentPage) it else it.copy(alpha = 0.3f) }
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
+    val (title, url) = when (item) {
+        is HomeItem.SongItem -> item.song.title to item.song.thumbnailUrl
+        is HomeItem.CollectionItem -> item.card.title to item.card.thumbnailUrl
+        is HomeItem.ArtistItem -> item.artist.name to item.artist.thumbnailUrl
+    }
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
+    ) {
+        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        // A dark fade at the bottom so the title reads on any cover.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))),
+        )
+        Text(
+            title,
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** Music videos as wide 16:9 thumbnails with the title and artist under them, swiped sideways. */
+@Composable
+internal fun VideoCards(songs: List<Song>, onPlay: (songs: List<Song>, index: Int) -> Unit) {
+    val width = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
+            Column(Modifier.width(width).clip(RoundedCornerShape(10.dp)).clickable { onPlay(songs, index) }) {
+                AsyncImage(
+                    model = song.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Text(
+                    song.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Text(
+                    song.artists.joinToString(", ") { it.name },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private const val COLUMNS = 3
+private const val PER_PAGE = 9
+private val GAP = 6.dp

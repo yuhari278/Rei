@@ -143,6 +143,11 @@ private fun Shelves(
     LaunchedEffect(nearEnd, state.shelves.size) {
         if (nearEnd) onNearEnd()
     }
+    // A fresh load (signing in, changing region, pull to refresh) is a new Home: start at its
+    // top, rather than wherever the shelf you were on ended up in it.
+    LaunchedEffect(state.loadCount) {
+        if (state.loadCount > 1) listState.scrollToItem(0)
+    }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current + 16.dp)) {
         itemsIndexed(state.shelves, key = { index, shelf -> "$index:${shelf.title}" }) { _, shelf ->
             ShelfView(shelf, onPlay, onOpenCollection, onOpenArtist, onHide)
@@ -196,6 +201,7 @@ private fun ShelfView(
             onOpenCollection = onOpenCollection,
             onOpenArtist = onOpenArtist,
             onHideCollection = { card -> onHide(HiddenOnHome.card(card.browseId, card.title)) },
+            style = shelf.style,
         )
     }
 }

@@ -75,7 +75,9 @@ import app.tunebox.feature.artist.ArtistScreen
 import app.tunebox.feature.artist.GridScreen
 import app.tunebox.core.model.BrowseTarget
 import app.tunebox.core.ui.LocalSongActions
-import app.tunebox.core.ui.MiniPlayer
+import app.tunebox.core.data.MusicRepository
+import app.tunebox.core.data.Settings
+import app.tunebox.core.model.MiniPlayerStyle
 import app.tunebox.core.ui.SongActions
 import app.tunebox.core.ui.R as UiR
 import app.tunebox.feature.collection.CollectionScreen
@@ -119,6 +121,8 @@ fun TuneboxApp(player: PlayerConnection) {
     val backStack by navController.currentBackStackEntryAsState()
     val playerState by player.state.collectAsStateWithLifecycle()
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
+    // Lyrics stay open from song to song, and when the player is closed and opened again.
+    var lyricsOpen by rememberSaveable { mutableStateOf(false) }
     // The tab the user is in, for pages that aren't tabs themselves.
     var lastTab by rememberSaveable { mutableStateOf(Tab.Home) }
     LaunchedEffect(backStack?.destination?.route) {
@@ -132,6 +136,9 @@ fun TuneboxApp(player: PlayerConnection) {
         account.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
     val downloads: Downloads = koinInject()
+    val settings: Settings = koinInject()
+    val repository: MusicRepository = koinInject()
+    val miniPlayerStyle by settings.miniPlayerStyle.collectAsStateWithLifecycle(MiniPlayerStyle.PILLS)
     val downloadStates by downloads.states.collectAsStateWithLifecycle()
     val online by rememberOnline()
     // The ⋮ menu on every song.
@@ -266,27 +273,16 @@ fun TuneboxApp(player: PlayerConnection) {
                         }
                     }
                     if (showBars) {
-                        Column(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .onSizeChanged { barsHeight = with(density) { it.height.toDp() } },
-                        ) {
-                            if (playerState.hasMedia) {
-                                MiniPlayer(
-                                    title = playerState.title ?: "Unknown",
-                                    artist = playerState.artist,
-                                    isPlaying = playerState.isPlaying,
-                                    onTogglePlay = player::togglePlayPause,
-                                    artworkUrl = playerState.artworkUrl,
-                                    isLoading = playerState.isLoading,
-                                    error = playerState.error,
-                                    onClick = { nowPlayingOpen = true },
-                                )
-                            }
-                            val route = backStack?.destination?.route
-                            // Pages opened from a tab (settings, albums, sign-in) keep that tab highlighted.
-                            val selectedTab = Tab.entries.firstOrNull { it.route == route } ?: lastTab
-                            TabBar(selected = selectedTab) { tab ->
+                        val route = backStack?.destination?.route
+                        // Pages opened from a tab (settings, albums, sign-in) keep that tab highlighted.
+                        val selectedTab = Tab.entries.firstOrNull { it.route == route } ?: lastTab
+                        val tabs = Tab.entries.map { tab ->
+                            TabItem(tab.label, tab.icon, selected = tab == selectedTab) {
+                                // The tab you're in: back to its own page (from Settings, an
+                                // album, an artist...), rather than restoring where you were.
+                                if (tab == selectedTab && navController.popBackStack(tab.route, inclusive = false)) {
+                                    return@TabItem
+                                }
                                 navController.navigate(tab.route) {
                                     popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                     launchSingleTop = true
@@ -294,6 +290,29 @@ fun TuneboxApp(player: PlayerConnection) {
                                 }
                             }
                         }
+                        val nowPlaying = if (!playerState.hasMedia) null else NowPlayingBar(
+                            title = playerState.title ?: "Unknown",
+                            artist = playerState.artist,
+                            artworkUrl = playerState.artworkUrl,
+                            isPlaying = playerState.isPlaying,
+                            isLoading = playerState.isLoading,
+                            error = playerState.error,
+                            onTogglePlay = player::togglePlayPause,
+                            onOpen = { nowPlayingOpen = true },
+                            progress = {
+                                val duration = player.state.value.durationMs
+                                if (duration == null || duration <= 0) 0f
+                                else (player.positionMs().toFloat() / duration).coerceIn(0f, 1f)
+                            },
+                        )
+                        BottomBars(
+                            style = miniPlayerStyle,
+                            tabs = tabs,
+                            nowPlaying = nowPlaying,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .onSizeChanged { barsHeight = with(density) { it.height.toDp() } },
+                        )
                     }
                 }
             }
@@ -309,6 +328,9 @@ fun TuneboxApp(player: PlayerConnection) {
                     player = player,
                     liked = like?.takeIf { signedIn && it.videoId == currentSongId }?.liked,
                     onToggleLike = account::toggleLike,
+                    loadLyrics = repository::lyrics,
+                    lyricsOpen = lyricsOpen,
+                    onLyricsOpenChange = { lyricsOpen = it },
                     onCollapse = { nowPlayingOpen = false },
                     onOpenArtist = { id ->
                         nowPlayingOpen = false
@@ -344,44 +366,3 @@ private fun rememberOnline(): State<Boolean> {
     }
     return online
 }
-
-/**
- * The tabs, as a small floating pill. No highlight plate: the selected tab is at full
- * strength and the others fade back.
- */
-@Composable
-private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
-    val pill = RoundedCornerShape(percent = 50)
-    Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier
-                .height(TAB_BAR_HEIGHT)
-                .shadow(6.dp, pill)
-                .clip(pill)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Tab.entries.forEach { tab ->
-                val color = MaterialTheme.colorScheme.onSurface.let { if (tab == selected) it else it.copy(alpha = 0.55f) }
-                Column(
-                    Modifier
-                        .width(TAB_WIDTH)
-                        .fillMaxHeight()
-                        .clip(pill)
-                        .selectable(selected = tab == selected, role = Role.Tab, onClick = { onSelect(tab) }),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(painterResource(tab.icon), contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-                    Text(tab.label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                }
-            }
-        }
-    }
-}
-
-private val TAB_BAR_HEIGHT = 58.dp
-private val TAB_WIDTH = 72.dp
