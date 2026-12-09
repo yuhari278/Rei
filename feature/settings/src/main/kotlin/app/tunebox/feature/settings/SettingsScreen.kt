@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.tunebox.core.data.Settings
 import app.tunebox.core.model.AudioQuality
+import app.tunebox.core.model.MiniPlayerStyle
 import app.tunebox.core.data.ThemeMode
 import app.tunebox.core.ui.R
 import kotlinx.coroutines.flow.SharingStarted
@@ -127,6 +128,20 @@ class SettingsViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settings.setThemeMode(mode) }
+    }
+
+    val miniPlayerStyle = settings.miniPlayerStyle
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MiniPlayerStyle.PILLS)
+
+    val quickPicksGrid = settings.quickPicksGrid
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setQuickPicksGrid(grid: Boolean) {
+        viewModelScope.launch { settings.setQuickPicksGrid(grid) }
+    }
+
+    fun setMiniPlayerStyle(style: MiniPlayerStyle) {
+        viewModelScope.launch { settings.setMiniPlayerStyle(style) }
     }
 
     fun setCacheEnabled(enabled: Boolean) {
@@ -208,6 +223,9 @@ fun SettingsScreen(
                 }
             }
         }
+        SectionTitle("Mini player")
+        val miniPlayerStyle by viewModel.miniPlayerStyle.collectAsStateWithLifecycle()
+        MiniPlayerStylePicker(miniPlayerStyle, viewModel::setMiniPlayerStyle)
         SectionTitle("Account")
         val account by viewModel.account.collectAsStateWithLifecycle()
         AccountSection(
@@ -232,6 +250,13 @@ fun SettingsScreen(
         QualityRow("Audio quality on Wi-Fi", wifiQuality, viewModel::setWifiQuality)
         QualityRow("Audio quality on mobile data", mobileQuality, viewModel::setMobileQuality)
         SectionTitle("Content")
+        val quickPicksGrid by viewModel.quickPicksGrid.collectAsStateWithLifecycle()
+        SwitchRow(
+            title = "Quick picks as a grid",
+            summary = "Big covers, three by three. Off: a list of songs",
+            checked = quickPicksGrid,
+            onCheckedChange = viewModel::setQuickPicksGrid,
+        )
         val region by viewModel.region.collectAsStateWithLifecycle()
         var choosingRegion by rememberSaveable { mutableStateOf(false) }
         Column(

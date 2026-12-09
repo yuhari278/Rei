@@ -33,6 +33,7 @@ import android.util.Log
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import app.tunebox.core.innertube.LrcLibClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -75,7 +76,8 @@ private val streamModule = module {
 }
 
 private val dataModule = module {
-    single { MusicRepository(get()) }
+    single { LrcLibClient(get()) }
+    single { MusicRepository(get(), get()) }
     single { Settings(androidContext()) }
     single { SearchHistory(androidContext()) }
     single { AccountStore(androidContext()) }
@@ -92,7 +94,7 @@ private val playerModule = module {
 
 private val viewModelModule = module {
     viewModel { SearchViewModel(get(), get()) }
-    viewModel { HomeViewModel(get(), get(), get()) }
+    viewModel { HomeViewModel(get(), get(), get(), get()) }
     viewModel { params -> CollectionViewModel(params.get(), get()) }
     viewModel { params -> ArtistViewModel(params.get(), get()) }
     viewModel { params -> GridViewModel(params.get(), get()) }

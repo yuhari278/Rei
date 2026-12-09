@@ -28,7 +28,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,7 +66,9 @@ fun SearchScreen(
         focus.clearFocus()
     }
     Column(modifier.fillMaxSize()) {
-        OutlinedTextField(
+        // A filled pill, the same color as the tab bar: no outline or underline.
+        val pillColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        TextField(
             value = state.query,
             onValueChange = viewModel::onQueryChange,
             placeholder = { Text("Songs, artists, albums") },
@@ -81,6 +86,13 @@ fun SearchScreen(
                 dismissKeyboard()
                 viewModel.search()
             }),
+            shape = RoundedCornerShape(percent = 50),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = pillColor,
+                unfocusedContainerColor = pillColor,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
         if (state.query.isBlank()) {

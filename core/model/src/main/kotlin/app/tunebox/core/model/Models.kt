@@ -117,7 +117,18 @@ data class HomeShelf(
     val items: List<HomeItem>,
     /** The page with all of them (an artist's albums or singles), when there's more. */
     val more: BrowseTarget? = null,
-)
+    val style: Style = Style.NORMAL,
+) {
+    enum class Style {
+        NORMAL,
+
+        /** Home's top grid of songs you play often (YouTube's "speed dial"). */
+        QUICK_PICKS,
+
+        /** Music videos, shown as wide video thumbnails. */
+        VIDEOS,
+    }
+}
 
 /** A browse page to open: an ID plus the params some pages need. */
 data class BrowseTarget(val browseId: String, val params: String? = null)
@@ -144,3 +155,25 @@ data class DownloadStatus(
 ) {
     enum class State { QUEUED, DOWNLOADING, DONE, FAILED }
 }
+
+/** A song's lyrics: timed lines (synced, they follow the song) or plain text lines. */
+data class Lyrics(
+    val lines: List<LyricLine>,
+    /** Where they're from, shown under them ("LRCLIB", or YouTube's own credit). */
+    val source: String,
+) {
+    val synced: Boolean get() = lines.isNotEmpty() && lines.all { it.startMs != null }
+}
+
+/** One line of lyrics; [startMs] is when it's sung, for synced lyrics. Blank between verses. */
+data class LyricLine(val text: String, val startMs: Long? = null)
+
+/** What to look a song's lyrics up by. */
+data class LyricsRequest(
+    val videoId: String,
+    val title: String,
+    val artist: String?,
+    val album: String?,
+    /** Null until the stream's length is known. */
+    val durationMs: Long?,
+)

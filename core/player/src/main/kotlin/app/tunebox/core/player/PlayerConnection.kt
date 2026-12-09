@@ -61,8 +61,17 @@ class PlayerConnection(private val context: Context) {
     private var future: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
 
+    /**
+     * The queue as last built. Rebuilding it means a call per song (hundreds for a big
+     * playlist), and most events (buffering, play/pause, a seek) don't change it.
+     */
+    private var queue: List<QueueItem> = emptyList()
+
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED)) queue = queueOf(player)
+            publish(player)
+        }
     }
 
     fun connect() {
@@ -76,6 +85,7 @@ class PlayerConnection(private val context: Context) {
                 val connected = pending.get()
                 connected.addListener(listener)
                 controller = connected
+                queue = queueOf(connected)
                 publish(connected)
             },
             ContextCompat.getMainExecutor(context),
@@ -200,7 +210,7 @@ class PlayerConnection(private val context: Context) {
             durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 },
             hasNext = player.hasNextMediaItem(),
             hasPrevious = player.hasPreviousMediaItem(),
-            queue = queueOf(player),
+            queue = queue,
             currentIndex = player.currentMediaItemIndex,
             shuffle = player.shuffleModeEnabled,
             repeat = when (player.repeatMode) {

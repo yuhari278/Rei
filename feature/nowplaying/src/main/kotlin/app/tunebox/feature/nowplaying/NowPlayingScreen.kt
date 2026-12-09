@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -42,6 +43,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import app.tunebox.core.model.Lyrics
+import app.tunebox.core.model.LyricsRequest
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,9 +88,32 @@ fun NowPlayingScreen(
     /** Whether the song is liked; null hides the button (signed out, or still loading). */
     liked: Boolean? = null,
     onToggleLike: () -> Unit = {},
+    /** Looks a song's lyrics up; null hides the lyrics button. */
+    loadLyrics: (suspend (LyricsRequest) -> Lyrics?)? = null,
+    /** Lyrics in place of the artwork; kept by the caller so they stay open next time. */
+    lyricsOpen: Boolean = false,
+    onLyricsOpenChange: (Boolean) -> Unit = {},
 ) {
     val state by player.state.collectAsStateWithLifecycle()
     var queueOpen by remember { mutableStateOf(false) }
+    val songId = state.queue.getOrNull(state.currentIndex)?.songId
+    var lyrics by remember(songId) { mutableStateOf<LyricsState>(LyricsState.Loading) }
+    var lyricsTries by remember(songId) { mutableIntStateOf(0) }
+    // Wait for the song's length (or its failure): it's how LRCLIB tells versions apart.
+    val lengthKnown = state.durationMs != null || state.error != null
+    LaunchedEffect(lyricsOpen, songId, lengthKnown, lyricsTries) {
+        val load = loadLyrics ?: return@LaunchedEffect
+        if (!lyricsOpen || songId == null || !lengthKnown || lyrics !in listOf(LyricsState.Loading, LyricsState.Failed)) return@LaunchedEffect
+        lyrics = LyricsState.Loading
+        lyrics = try {
+            load(LyricsRequest(songId, state.title.orEmpty(), state.artist, state.album, state.durationMs))
+                ?.let { LyricsState.Loaded(it) } ?: LyricsState.None
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LyricsState.Failed
+        }
+    }
 
     // Swipe down to close: the screen follows the finger, then closes or springs back.
     val scope = rememberCoroutineScope()
@@ -155,17 +182,23 @@ fun NowPlayingScreen(
                 IconButton(onClick = onCollapse) {
                     Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Close player")
                 }
-                Text(
-                    "Now playing",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f).padding(start = 8.dp),
-                )
+                // No title: the song's own is right below, and the buttons need the room.
+                Spacer(Modifier.weight(1f))
                 val context = LocalContext.current
                 if (liked != null) {
                     IconButton(onClick = onToggleLike) {
                         Icon(
                             painterResource(if (liked) R.drawable.ic_thumb_up else R.drawable.ic_thumb_up_outline),
                             contentDescription = if (liked) "Remove like" else "Like",
+                        )
+                    }
+                }
+                if (loadLyrics != null) {
+                    IconButton(onClick = { onLyricsOpenChange(!lyricsOpen) }) {
+                        Icon(
+                            painterResource(R.drawable.ic_lyrics),
+                            contentDescription = if (lyricsOpen) "Hide lyrics" else "Lyrics",
+                            tint = if (lyricsOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                         )
                     }
                 }
@@ -180,18 +213,31 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(Modifier.weight(0.5f))
-            AsyncImage(
-                model = state.artworkUrl?.let { resizedThumbnail(it, 720) },
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
-            Spacer(Modifier.weight(0.5f))
+            if (lyricsOpen) {
+                LyricsPane(
+                    state = lyrics,
+                    positionMs = positionMs,
+                    onSeek = { ms ->
+                        player.seekTo(ms)
+                        positionMs = ms
+                    },
+                    onRetry = { lyricsTries++ },
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp),
+                )
+            } else {
+                Spacer(Modifier.weight(0.5f))
+                AsyncImage(
+                    model = state.artworkUrl?.let { resizedThumbnail(it, 720) },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Spacer(Modifier.weight(0.5f))
+            }
 
             Column(Modifier.fillMaxWidth()) {
                 Text(

@@ -40,6 +40,7 @@ import app.tunebox.core.model.Artist
 import app.tunebox.core.model.CollectionCard
 import app.tunebox.core.model.CollectionKind
 import app.tunebox.core.model.HomeItem
+import app.tunebox.core.model.HomeShelf
 import app.tunebox.core.model.Song
 
 /**
@@ -53,9 +54,14 @@ fun ShelfItems(
     onOpenCollection: (CollectionCard) -> Unit,
     onOpenArtist: (Artist) -> Unit,
     onHideCollection: ((CollectionCard) -> Unit)? = null,
+    style: HomeShelf.Style = HomeShelf.Style.NORMAL,
 ) {
     val songs = items.filterIsInstance<HomeItem.SongItem>().map { it.song }
-    if (songs.size == items.size) {
+    if (style == HomeShelf.Style.QUICK_PICKS) {
+        QuickPicksGrid(items, onPlay, onOpenCollection)
+    } else if (style == HomeShelf.Style.VIDEOS && songs.size == items.size) {
+        VideoCards(songs, onPlay)
+    } else if (songs.size == items.size) {
         SongGrid(songs, onPlay)
     } else {
         CardRow(items, songs, onPlay, onOpenCollection, onOpenArtist, onHideCollection)

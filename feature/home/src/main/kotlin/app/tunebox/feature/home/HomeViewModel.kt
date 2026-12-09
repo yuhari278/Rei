@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tunebox.core.data.AccountRepository
 import app.tunebox.core.data.HiddenOnHome
+import app.tunebox.core.data.LocalLibrary
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.Settings
 import app.tunebox.core.model.HomeItem
+import app.tunebox.core.model.HomePage
 import app.tunebox.core.model.HomeShelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -28,17 +31,29 @@ data class HomeUiState(
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
+    /** Goes up each time Home is loaded afresh (not paged), so the list can go back to its top. */
+    val loadCount: Int = 0,
 )
 
 class HomeViewModel(
     private val repository: MusicRepository,
     private val settings: Settings,
     accounts: AccountRepository,
+    private val library: LocalLibrary,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
 
-    /** Home as loaded, minus what you've hidden (shelves left empty go too). */
-    val state: StateFlow<HomeUiState> = combine(_state, settings.hiddenOnHome) { state, hidden ->
+    /**
+     * Home as loaded, minus what you've hidden (shelves left empty go too), with quick picks
+     * as a list of its songs when you turned the grid off.
+     */
+    val state: StateFlow<HomeUiState> = combine(_state, settings.hiddenOnHome, settings.quickPicksGrid) { loaded, hidden, grid ->
+        val state = if (grid) loaded else loaded.copy(
+            shelves = loaded.shelves.map { shelf ->
+                if (shelf.style != HomeShelf.Style.QUICK_PICKS) shelf
+                else shelf.copy(items = shelf.items.filterIsInstance<HomeItem.SongItem>(), style = HomeShelf.Style.NORMAL)
+            },
+        )
         if (hidden.isEmpty()) return@combine state
         val shelves = hidden.filter { it.kind == HiddenOnHome.Kind.SHELF }.mapTo(HashSet()) { it.id }
         val cards = hidden.filter { it.kind == HiddenOnHome.Kind.CARD }.mapTo(HashSet()) { it.id }
@@ -84,11 +99,17 @@ class HomeViewModel(
         }
         loadJob = viewModelScope.launch {
             try {
-                val page = repository.home()
+                // The first page is short (2–3 shelves), and Song mixes is often on the next:
+                // load both before showing, so Home opens in order and nothing moves after.
+                var page = repository.home()
+                page.continuation?.let { token ->
+                    orNull { repository.homeMore(token) }?.let { more ->
+                        page = HomePage(page.shelves + more.shelves, more.continuation)
+                    }
+                }
                 continuation = page.continuation
-                _state.update { HomeUiState(shelves = page.shelves, loading = false) }
-                // The first page is short (2–3 shelves): fetch the next one straight away.
-                loadMore()
+                val shelves = page.shelves.map { if (it.style == HomeShelf.Style.QUICK_PICKS) fullPages(it) else it }
+                _state.update { HomeUiState(shelves = topFirst(shelves), loading = false, loadCount = it.loadCount + 1) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -100,7 +121,8 @@ class HomeViewModel(
     /** Called when the list scrolls near its end. */
     fun loadMore() {
         val token = continuation ?: return
-        if (moreJob?.isActive == true || loadJob?.isActive == true && _state.value.shelves.isEmpty()) return
+        // Not while Home is (re)loading: this page would belong to the old Home.
+        if (moreJob?.isActive == true || loadJob?.isActive == true) return
         _state.update { it.copy(loadingMore = true) }
         moreJob = viewModelScope.launch {
             try {
@@ -114,5 +136,49 @@ class HomeViewModel(
                 _state.update { it.copy(loadingMore = false) }
             }
         }
+    }
+
+    /**
+     * Quick picks first and Song mixes second, the rest in YouTube's order. Only the first
+     * two pages: later ones go below what's showing, so nothing moves.
+     */
+    private fun topFirst(shelves: List<HomeShelf>) = shelves.sortedBy { shelf ->
+        when {
+            shelf.style == HomeShelf.Style.QUICK_PICKS -> 0
+            shelf.title.trim().equals(SONG_MIXES, ignoreCase = true) -> 1
+            else -> 2
+        }
+    }
+
+    /**
+     * Quick picks topped up to full pages of 9 (YouTube sends Tunebox 22 or so) with songs
+     * you played lately that aren't in it yet.
+     */
+    private suspend fun fullPages(shelf: HomeShelf): HomeShelf {
+        val missing = (QUICK_PICKS_PAGE - shelf.items.size % QUICK_PICKS_PAGE) % QUICK_PICKS_PAGE
+        if (missing == 0) return shelf
+        val have = shelf.items.mapNotNullTo(HashSet()) { (it as? HomeItem.SongItem)?.song?.id }
+        val extra = orNull { library.history.first() }.orEmpty()
+            .filter { it.id !in have }
+            .take(missing)
+            .map { HomeItem.SongItem(it) }
+        return shelf.copy(items = shelf.items + extra)
+    }
+
+    /**
+     * [block]'s result, or null if it failed. Unlike runCatching, a cancel goes through:
+     * a load replaced by a newer one must stop, not carry on and show its old page.
+     */
+    private suspend fun <T> orNull(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private companion object {
+        const val SONG_MIXES = "Song mixes"
+        const val QUICK_PICKS_PAGE = 9
     }
 }

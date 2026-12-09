@@ -113,9 +113,14 @@ class Downloads(
             override fun onInitialized(downloadManager: DownloadManager) = refresh()
             override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
                 if (finalException != null) Log.i(TAG, "${download.request.id} failed: ${finalException.message}")
-                refresh()
+                // Just this song: re-reading every download from the database on each change
+                // made a big playlist's download stutter the app.
+                _states.value = _states.value + (download.request.id to download.status())
+                watchProgress()
             }
-            override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) = refresh()
+            override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
+                _states.value = _states.value - download.request.id
+            }
         })
         // Read once so the manager loads its index now, not when the service first starts.
         refresh()
@@ -211,9 +216,14 @@ class Downloads(
         scope.launch { library.removeAllDownloads() }
     }
 
+    /** Every download, read from the database: at start only. */
     private fun refresh() {
         _states.value = manager.currentDownloads.associate { it.request.id to it.status() } + completedAndFailed()
-        // Percentages aren't reported as they change; ask while something is downloading.
+        watchProgress()
+    }
+
+    /** Percentages aren't reported as they change; ask while something is downloading. */
+    private fun watchProgress() {
         val downloading = _states.value.values.any { it.state == DownloadStatus.State.DOWNLOADING }
         if (downloading && progressJob?.isActive != true) {
             progressJob = scope.launch {

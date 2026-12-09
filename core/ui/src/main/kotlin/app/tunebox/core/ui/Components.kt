@@ -16,6 +16,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -46,8 +51,17 @@ fun MiniPlayer(
     isLoading: Boolean = false,
     error: String? = null,
     onClick: () -> Unit = {},
+    /** The bar's shape and color; by default a plain full-width bar. */
+    shape: Shape = RectangleShape,
+    color: Color = Color.Unspecified,
 ) {
-    Surface(onClick = onClick, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = color.takeOrElse { MaterialTheme.colorScheme.surface },
+        tonalElevation = if (color.isSpecified) 0.dp else 3.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
