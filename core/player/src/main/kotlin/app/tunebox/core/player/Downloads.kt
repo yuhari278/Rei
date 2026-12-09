@@ -43,6 +43,8 @@ import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
 import java.io.File
 import java.util.concurrent.Executors
+import app.tunebox.core.data.MusicRepository
+import kotlinx.coroutines.CancellationException
 
 /**
  * Songs saved for offline listening. They live in their own cache that is never cleaned
@@ -61,6 +63,7 @@ class Downloads(
     database: Media3Database,
     private val library: LocalLibrary,
     private val settings: Settings,
+    private val repository: MusicRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -136,13 +139,45 @@ class Downloads(
         }
     }
 
-    /** Download an album's or playlist's songs (those loaded so far), listed under it in Downloads. */
+    /**
+     * Download all of an album's or playlist's songs, including those of a long playlist
+     * not loaded yet, and remember it as downloaded.
+     */
     fun download(page: CollectionPage) {
         if (page.songs.isEmpty()) return
         scope.launch {
-            library.addCollection(page, page.songs)
-            start(page.songs)
+            val songs = page.songs + rest(page)
+            library.addCollection(page, songs)
+            start(songs)
         }
+    }
+
+    /**
+     * Remember [page] as downloaded if all its songs already are (downloaded one by one, or
+     * before albums and playlists were kept track of), so it's ticked like the others.
+     */
+    fun adopt(page: CollectionPage) {
+        scope.launch { library.adoptCollection(page, page.songs) }
+    }
+
+    /** The songs of a long playlist past [page]'s; as many as could be loaded if loading fails. */
+    private suspend fun rest(page: CollectionPage): List<Song> {
+        val known = page.songs.mapTo(HashSet()) { it.id }
+        val rest = mutableListOf<Song>()
+        var token = page.continuation
+        var pages = 0
+        try {
+            while (token != null && pages++ < MAX_PAGES) {
+                val more = repository.collectionMore(token)
+                more.songs.filterTo(rest) { known.add(it.id) }
+                token = more.continuation
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "${page.browseId}: downloading the ${page.songs.size + rest.size} songs loaded: ${e.message}")
+        }
+        return rest
     }
 
     private suspend fun start(songs: List<Song>) {
@@ -212,6 +247,9 @@ class Downloads(
     private companion object {
         const val TAG = "Tunebox"
         const val MAX_PARALLEL = 2
+
+        /** Pages of 100 songs: playlists stop at 5,000 songs. */
+        const val MAX_PAGES = 50
         const val PROGRESS_EVERY_MS = 1_000L
     }
 }

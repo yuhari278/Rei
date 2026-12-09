@@ -70,6 +70,9 @@ interface LibraryDao {
         insertCollectionSongs(songs.mapIndexed { i, song -> CollectionSongEntity(collection.browseId, song.id, i) })
     }
 
+    @Query("SELECT EXISTS(SELECT 1 FROM download_collections WHERE browseId = :browseId)")
+    suspend fun hasCollection(browseId: String): Boolean
+
     @Query("SELECT browseId FROM download_collections")
     fun downloadedCollectionIds(): Flow<List<String>>
 

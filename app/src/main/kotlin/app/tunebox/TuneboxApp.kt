@@ -235,6 +235,7 @@ fun TuneboxApp(player: PlayerConnection) {
                                     onPlay = player::play,
                                     onDownload = { page -> downloads.download(page) },
                                     onRemoveDownloads = { page -> downloads.removeCollection(page.browseId, page.songs.map { it.id }) },
+                            onAllDownloaded = downloads::adopt,
                                     onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
                                 )
                             }

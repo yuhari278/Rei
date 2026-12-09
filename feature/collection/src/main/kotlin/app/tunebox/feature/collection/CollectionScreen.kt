@@ -69,6 +69,7 @@ fun CollectionScreen(
     onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
     onDownload: (CollectionPage) -> Unit,
     onRemoveDownloads: (CollectionPage) -> Unit,
+    onAllDownloaded: (CollectionPage) -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CollectionViewModel = koinViewModel(key = browseId) { parametersOf(browseId) },
@@ -96,6 +97,7 @@ fun CollectionScreen(
                 onRemove = viewModel::remove,
                 onDownload = onDownload,
                 onRemoveDownloads = onRemoveDownloads,
+                onAllDownloaded = onAllDownloaded,
             )
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
@@ -126,6 +128,7 @@ private fun Songs(
     onRemove: (Song) -> Unit,
     onDownload: (CollectionPage) -> Unit,
     onRemoveDownloads: (CollectionPage) -> Unit,
+    onAllDownloaded: (CollectionPage) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val nearEnd by remember {
@@ -147,6 +150,7 @@ private fun Songs(
                 onOpenArtist = onOpenArtist,
                 onDownload = { onDownload(page) },
                 onRemoveDownloads = { onRemoveDownloads(page) },
+                onAllDownloaded = { onAllDownloaded(page) },
             )
         }
         itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
@@ -178,6 +182,7 @@ private fun Header(
     onOpenArtist: (browseId: String) -> Unit,
     onDownload: () -> Unit,
     onRemoveDownloads: () -> Unit,
+    onAllDownloaded: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -229,7 +234,7 @@ private fun Header(
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Shuffle")
                 }
-                DownloadAllButton(page, onDownload, onRemoveDownloads)
+                DownloadAllButton(page, onDownload, onRemoveDownloads, onAllDownloaded)
             }
         } else {
             Text(
@@ -246,11 +251,21 @@ private fun Header(
  * downloaded, offers to remove them.
  */
 @Composable
-private fun DownloadAllButton(page: CollectionPage, onDownload: () -> Unit, onRemoveDownloads: () -> Unit) {
+private fun DownloadAllButton(
+    page: CollectionPage,
+    onDownload: () -> Unit,
+    onRemoveDownloads: () -> Unit,
+    onAllDownloaded: () -> Unit,
+) {
     val states = LocalDownloadStates.current
     val statuses = page.songs.map { states[it.id]?.state }
     val context = LocalContext.current
     var confirmingRemove by rememberSaveable { mutableStateOf(false) }
+    // Every song is on the phone (all of a long playlist loaded): count it as downloaded.
+    val allDownloaded = page.continuation == null && statuses.all { it == DownloadStatus.State.DONE }
+    LaunchedEffect(page.browseId, allDownloaded) {
+        if (allDownloaded) onAllDownloaded()
+    }
     when {
         statuses.all { it == DownloadStatus.State.DONE } -> IconButton(onClick = { confirmingRemove = true }) {
             Icon(
@@ -267,7 +282,8 @@ private fun DownloadAllButton(page: CollectionPage, onDownload: () -> Unit, onRe
         }
         else -> IconButton(onClick = {
             onDownload()
-            Toast.makeText(context, "Downloading ${page.songs.size} songs", Toast.LENGTH_SHORT).show()
+            val what = if (page.continuation != null) "all songs" else "${page.songs.size} songs"
+            Toast.makeText(context, "Downloading $what", Toast.LENGTH_SHORT).show()
         }) {
             Icon(painterResource(R.drawable.ic_download), contentDescription = "Download")
         }

@@ -87,7 +87,7 @@ private val playerModule = module {
     single { PlayerConnection(androidContext()) }
     single { Media3Database(androidContext()) }
     single { SongCache(androidContext(), get()) }
-    single { Downloads(androidContext(), get(), get(), get(), get(), get()) }
+    single { Downloads(androidContext(), get(), get(), get(), get(), get(), get()) }
 }
 
 private val viewModelModule = module {

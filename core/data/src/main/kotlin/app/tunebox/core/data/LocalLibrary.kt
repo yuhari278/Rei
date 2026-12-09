@@ -37,6 +37,11 @@ class LocalLibrary(private val dao: LibraryDao) {
         )
     }
 
+    /** Remember [page] as downloaded, unless it already is. */
+    suspend fun adoptCollection(page: CollectionPage, songs: List<Song>) {
+        if (songs.isNotEmpty() && !dao.hasCollection(page.browseId)) addCollection(page, songs)
+    }
+
     /**
      * Forget a downloaded album or playlist, and its [songIds] but those another downloaded
      * one has; returns the songs removed, whose files are to be deleted.
