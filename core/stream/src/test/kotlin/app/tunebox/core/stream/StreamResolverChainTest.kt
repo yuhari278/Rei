@@ -1,5 +1,6 @@
 package app.tunebox.core.stream
 
+import app.tunebox.core.model.AudioQuality
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,7 +9,7 @@ import org.junit.Test
 class StreamResolverChainTest {
     private class Fake(override val name: String, val result: () -> ResolvedStream?) : StreamResolver {
         var calls = 0
-        override suspend fun resolve(videoId: String): ResolvedStream? {
+        override suspend fun resolve(videoId: String, quality: AudioQuality): ResolvedStream? {
             calls++
             return result()
         }

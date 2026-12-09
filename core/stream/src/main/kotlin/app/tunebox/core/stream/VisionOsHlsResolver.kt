@@ -1,11 +1,12 @@
 package app.tunebox.core.stream
 
+import app.tunebox.core.model.AudioQuality
 import kotlinx.serialization.json.JsonObject
 
 /**
  * The visionOS client's AAC audio as HLS (itag 234). Some networks get a YouTube
  * experiment that cuts the progressive files off at 1 MiB; the HLS segments still play
- * there. ExoPlayer plays the media playlist this returns directly. ytm-rs: `hls_audio`.
+ * there. One quality only (~128 kbps). ExoPlayer plays the media playlist this returns directly. ytm-rs: `hls_audio`.
  */
 class VisionOsHlsResolver(
     private val player: YouTubePlayer,
@@ -13,7 +14,7 @@ class VisionOsHlsResolver(
 ) : StreamResolver {
     override val name = "visionOS HLS"
 
-    override suspend fun resolve(videoId: String): ResolvedStream? {
+    override suspend fun resolve(videoId: String, quality: AudioQuality): ResolvedStream? {
         val response = player.player(videoId, client)
         val masterUrl = response["streamingData"]
             ?.let { it as? JsonObject }

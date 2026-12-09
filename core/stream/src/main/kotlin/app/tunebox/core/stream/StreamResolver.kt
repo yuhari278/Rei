@@ -1,5 +1,6 @@
 package app.tunebox.core.stream
 
+import app.tunebox.core.model.AudioQuality
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -18,8 +19,11 @@ import kotlinx.coroutines.CancellationException
 interface StreamResolver {
     val name: String
 
-    /** Returns null when this resolver can't handle [videoId]; may throw on network errors. */
-    suspend fun resolve(videoId: String): ResolvedStream?
+    /**
+     * The stream closest to [quality]. Returns null when this resolver can't handle
+     * [videoId]; may throw on network errors.
+     */
+    suspend fun resolve(videoId: String, quality: AudioQuality = AudioQuality.HIGH): ResolvedStream?
 }
 
 data class ResolvedStream(
@@ -43,10 +47,10 @@ class StreamResolverChain(
 ) : StreamResolver {
     override val name = "chain"
 
-    override suspend fun resolve(videoId: String): ResolvedStream? {
+    override suspend fun resolve(videoId: String, quality: AudioQuality): ResolvedStream? {
         for (resolver in resolvers) {
             try {
-                val stream = resolver.resolve(videoId)
+                val stream = resolver.resolve(videoId, quality)
                 if (stream != null) {
                     log("$videoId resolved by ${resolver.name}")
                     return stream.copy(resolvedBy = resolver.name)

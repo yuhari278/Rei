@@ -59,6 +59,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.tunebox.core.data.Settings
+import app.tunebox.core.model.AudioQuality
 import app.tunebox.core.data.ThemeMode
 import app.tunebox.core.ui.R
 import kotlinx.coroutines.flow.SharingStarted
@@ -96,6 +97,17 @@ class SettingsViewModel(
 
     fun setAutoplay(enabled: Boolean) {
         viewModelScope.launch { settings.setAutoplay(enabled) }
+    }
+
+    val wifiQuality = settings.wifiQuality.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudioQuality.HIGH)
+    val mobileQuality = settings.mobileQuality.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudioQuality.HIGH)
+
+    fun setWifiQuality(quality: AudioQuality) {
+        viewModelScope.launch { settings.setWifiQuality(quality) }
+    }
+
+    fun setMobileQuality(quality: AudioQuality) {
+        viewModelScope.launch { settings.setMobileQuality(quality) }
     }
 
     val themeMode = settings.themeMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
@@ -209,6 +221,10 @@ fun SettingsScreen(
             checked = autoplay,
             onCheckedChange = viewModel::setAutoplay,
         )
+        val wifiQuality by viewModel.wifiQuality.collectAsStateWithLifecycle()
+        val mobileQuality by viewModel.mobileQuality.collectAsStateWithLifecycle()
+        QualityRow("Audio quality on Wi-Fi", wifiQuality, viewModel::setWifiQuality)
+        QualityRow("Audio quality on mobile data", mobileQuality, viewModel::setMobileQuality)
         SectionTitle("Content")
         val region by viewModel.region.collectAsStateWithLifecycle()
         var choosingRegion by rememberSaveable { mutableStateOf(false) }
@@ -500,6 +516,69 @@ private fun RegionDialog(
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** A setting row that opens a choice of [AudioQuality]. Songs already playing keep theirs. */
+@Composable
+private fun QualityRow(title: String, quality: AudioQuality, onSelect: (AudioQuality) -> Unit) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable { choosing = true }
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            quality.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text(title) },
+            text = {
+                Column(Modifier.selectableGroup()) {
+                    AudioQuality.entries.forEach { option ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = option == quality,
+                                    onClick = {
+                                        onSelect(option)
+                                        choosing = false
+                                    },
+                                    role = Role.RadioButton,
+                                )
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = option == quality, onClick = null)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    option.description,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Takes effect from the next song.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable

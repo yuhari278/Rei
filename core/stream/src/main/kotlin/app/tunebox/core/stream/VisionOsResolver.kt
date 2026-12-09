@@ -1,12 +1,13 @@
 package app.tunebox.core.stream
 
+import app.tunebox.core.model.AudioQuality
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Progressive audio files from the visionOS client: Opus (itag 251) when there is one,
- * else AAC (140, then 139). Plain URLs, so nothing to decipher. ytm-rs: `audio_stream`.
+ * Progressive audio files from the visionOS client, the format closest to the quality
+ * asked for (see [ITAGS]). Plain URLs, so nothing to decipher. ytm-rs: `audio_stream`.
  */
 class VisionOsResolver(
     private val player: YouTubePlayer,
@@ -14,14 +15,22 @@ class VisionOsResolver(
 ) : StreamResolver {
     override val name = "visionOS"
 
-    override suspend fun resolve(videoId: String): ResolvedStream? =
-        pickAudio(player.player(videoId, client).adaptiveFormats())
+    override suspend fun resolve(videoId: String, quality: AudioQuality): ResolvedStream? =
+        pickAudio(player.player(videoId, client).adaptiveFormats(), quality)
 
     internal companion object {
-        private val PREFERRED_ITAGS = listOf(251, 140, 139)
+        /**
+         * Formats to try, best match first. Opus 251 (~130-160 kbps), 250 (~70), 249 (~50);
+         * AAC 140 (128), 139 (48). Each falls back to the nearest quality there is.
+         */
+        val ITAGS = mapOf(
+            AudioQuality.HIGH to listOf(251, 140, 250, 249, 139),
+            AudioQuality.NORMAL to listOf(250, 249, 251, 140, 139),
+            AudioQuality.LOW to listOf(249, 139, 250, 251, 140),
+        )
 
-        fun pickAudio(formats: List<JsonObject>): ResolvedStream? {
-            for (itag in PREFERRED_ITAGS) {
+        fun pickAudio(formats: List<JsonObject>, quality: AudioQuality = AudioQuality.HIGH): ResolvedStream? {
+            for (itag in ITAGS.getValue(quality)) {
                 val format = formats.firstOrNull { it.itag() == itag } ?: continue
                 val url = format.string("url") ?: continue
                 return ResolvedStream(

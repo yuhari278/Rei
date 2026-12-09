@@ -22,6 +22,7 @@ import java.io.IOException
 internal class Prebufferer(
     private val dataSources: CacheDataSource.Factory,
     private val songCache: SongCache,
+    private val streams: StreamUrlCache,
     private val scope: CoroutineScope,
 ) {
     private var job: Job? = null
@@ -57,7 +58,7 @@ internal class Prebufferer(
     }
 
     private fun CoroutineScope.download(videoId: String) {
-        if (songCache.isFullyCached(videoId)) return
+        if (songCache.isFullyCached(streams.cacheKey(videoId))) return
         val started = System.nanoTime()
         val spec = DataSpec.Builder().setUri(StreamUrlCache.songUri(videoId)).build()
         val cacheWriter = CacheWriter(dataSources.createDataSource(), spec, null, null)

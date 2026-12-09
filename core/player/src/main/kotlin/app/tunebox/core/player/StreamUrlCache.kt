@@ -2,6 +2,7 @@ package app.tunebox.core.player
 
 import android.net.Uri
 import android.util.Log
+import app.tunebox.core.model.AudioQuality
 import app.tunebox.core.stream.ResolvedStream
 import app.tunebox.core.stream.StreamResolver
 import kotlinx.coroutines.CoroutineScope
@@ -16,15 +17,46 @@ import java.util.concurrent.ConcurrentHashMap
  * Resolved stream URLs per video, kept until shortly before they expire. ExoPlayer asks
  * again for every range it reads (start, each seek), so without this every seek would
  * call YouTube.
+ *
+ * Each song is pinned to the quality it was first asked for: its bytes in the disk cache
+ * and in the player must all come from the same file. A quality change applies to songs
+ * not yet started ([setQuality]).
  */
 class StreamUrlCache(private val resolver: StreamResolver) {
     private val cache = ConcurrentHashMap<String, ResolvedStream>()
+    private val pins = ConcurrentHashMap<String, AudioQuality>()
+
+    @Volatile
+    var quality = AudioQuality.HIGH
+        private set
+
+    /**
+     * Use [quality] from now on. Songs in [keep] (the one playing, the next one, which the
+     * player may already be loading) stay at the quality they started with.
+     */
+    fun setQuality(quality: AudioQuality, keep: Set<String>) {
+        this.quality = quality
+        unpinAllBut(keep)
+    }
+
+    /** Forget the pins of songs that aren't in [keep], so they pick up the current quality. */
+    fun unpinAllBut(keep: Set<String>) {
+        pins.keys.retainAll(keep)
+    }
+
+    fun qualityOf(videoId: String): AudioQuality = pins.getOrPut(videoId) { quality }
+
+    /** The disk cache key: the video ID for high quality (as before qualities), else with the quality. */
+    fun cacheKey(videoId: String): String = when (val q = qualityOf(videoId)) {
+        AudioQuality.HIGH -> videoId
+        else -> "$videoId@${q.name.lowercase()}"
+    }
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetching = ConcurrentHashMap.newKeySet<String>()
 
     /** Resolve [videoId] in the background (the next song), so it starts without waiting. */
     fun prefetch(videoId: String) {
-        if (cache[videoId]?.isFresh() == true || !prefetching.add(videoId)) return
+        if (cache["$videoId@${qualityOf(videoId)}"]?.isFresh() == true || !prefetching.add(videoId)) return
         prefetchScope.launch {
             try {
                 get(videoId)
@@ -38,12 +70,18 @@ class StreamUrlCache(private val resolver: StreamResolver) {
 
     /** Blocking: called on ExoPlayer's loading thread. */
     fun get(videoId: String): ResolvedStream {
-        cache[videoId]?.takeIf { it.isFresh() }?.let { return it }
+        val quality = qualityOf(videoId)
+        val key = "$videoId@$quality"
+        cache[key]?.takeIf { it.isFresh() }?.let { return it }
         val started = System.nanoTime()
-        val stream = runBlocking { resolver.resolve(videoId) }
+        val stream = runBlocking { resolver.resolve(videoId, quality) }
             ?: throw IOException("No playable stream for $videoId")
-        Log.i("Tunebox", "$videoId resolved in ${(System.nanoTime() - started) / 1_000_000} ms")
-        cache[videoId] = stream
+        Log.i(
+            "Tunebox",
+            "$videoId resolved in ${(System.nanoTime() - started) / 1_000_000} ms: " +
+                "$quality, ${stream.mimeType}, ${stream.bitrate?.div(1000)} kbps",
+        )
+        cache[key] = stream
         return stream
     }
 

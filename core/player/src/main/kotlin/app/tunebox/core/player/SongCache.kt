@@ -15,8 +15,8 @@ import java.io.File
 import java.util.TreeSet
 
 /**
- * Songs on disk, keyed by video ID (stream URLs change every time they're resolved, so
- * they can't be the key). Holds songs that were played and songs downloaded ahead; when
+ * Songs on disk, keyed by video ID and quality ([StreamUrlCache.cacheKey]; stream URLs
+ * change every time they're resolved, so they can't be the key). Holds songs that were played and songs downloaded ahead; when
  * it's full, the songs used longest ago are dropped first.
  *
  * One instance per process: SimpleCache locks its folder.
@@ -40,9 +40,9 @@ class SongCache(context: Context) {
         synchronized(cache) { evictor.evict(cache, 0) }
     }
 
-    fun isFullyCached(videoId: String): Boolean {
-        val length = ContentMetadata.getContentLength(cache.getContentMetadata(videoId))
-        return length > 0 && cache.isCached(videoId, 0, length)
+    fun isFullyCached(key: String): Boolean {
+        val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
+        return length > 0 && cache.isCached(key, 0, length)
     }
 
     fun clear() {
@@ -52,9 +52,9 @@ class SongCache(context: Context) {
     companion object {
         const val DEFAULT_MAX_BYTES = 512L * 1024 * 1024
 
-        /** Song URIs are cached under their video ID. */
-        val keyFactory = CacheKeyFactory { spec ->
-            StreamUrlCache.videoIdOf(spec.uri) ?: spec.key ?: spec.uri.toString()
+        /** Song URIs are cached under their video ID and quality. */
+        fun keyFactory(streams: StreamUrlCache) = CacheKeyFactory { spec ->
+            StreamUrlCache.videoIdOf(spec.uri)?.let(streams::cacheKey) ?: spec.key ?: spec.uri.toString()
         }
     }
 }

@@ -3,9 +3,11 @@ package app.tunebox.core.player
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -38,6 +40,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
@@ -80,13 +87,13 @@ class PlaybackService : MediaLibraryService() {
         // ahead) starts without touching the network. With the cache off, stream directly.
         val cached = CacheDataSource.Factory()
             .setCache(songCache.cache)
-            .setCacheKeyFactory(SongCache.keyFactory)
+            .setCacheKeyFactory(SongCache.keyFactory(streams))
             .setUpstreamDataSourceFactory(streaming)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val dataSources = DataSource.Factory {
             if (cacheSettings.enabled) cached.createDataSource() else streaming.createDataSource()
         }
-        prebufferer = Prebufferer(cached, songCache, scope)
+        prebufferer = Prebufferer(cached, songCache, streams, scope)
         radio = Radio(repository, scope)
         // Start after 1 s of audio instead of the default 2.5 s, so music starts sooner.
         // Buffer whole songs (a few MB of audio; ExoPlayer's ~13 MB audio cap still
@@ -121,6 +128,7 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
+                    streams.unpinAllBut(currentAndNext(player))
                     prefetchNext(player)
                 }
                 if (events.containsAny(
@@ -150,6 +158,19 @@ class PlaybackService : MediaLibraryService() {
                 cacheSettings = it
                 songCache.setMaxBytes(it.maxMegabytes * 1024L * 1024L)
                 prebuffer(player)
+            }
+        }
+        scope.launch {
+            combine(settings.wifiQuality, settings.mobileQuality, meteredChanges()) { wifi, mobile, metered ->
+                if (metered) mobile else wifi
+            }.distinctUntilChanged().collect { quality ->
+                if (quality == streams.quality) return@collect
+                Log.i("Tunebox", "audio quality: $quality")
+                // The song playing (and the next, maybe loading already) finish at the old quality.
+                streams.setQuality(quality, currentAndNext(player))
+                prebufferer.stop()
+                prebuffer(player)
+                prefetchNext(player)
             }
         }
         scope.launch {
@@ -197,6 +218,25 @@ class PlaybackService : MediaLibraryService() {
         }
         return ids.toList()
     }
+
+    private fun currentAndNext(player: Player): Set<String> = buildSet {
+        player.currentMediaItem?.let { add(it.mediaId) }
+        val next = player.nextMediaItemIndex
+        if (next != C.INDEX_UNSET) add(player.getMediaItemAt(next).mediaId)
+    }
+
+    /** Whether the network is metered (mobile data), now and whenever it changes. */
+    private fun meteredChanges(): Flow<Boolean> = callbackFlow {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            }
+        }
+        trySend(isMetered())
+        connectivity.registerDefaultNetworkCallback(callback)
+        awaitClose { connectivity.unregisterNetworkCallback(callback) }
+    }.distinctUntilChanged()
 
     private fun isMetered(): Boolean {
         val connectivity = getSystemService(ConnectivityManager::class.java)

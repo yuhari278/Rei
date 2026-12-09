@@ -1,5 +1,6 @@
 package app.tunebox.core.stream
 
+import app.tunebox.core.model.AudioQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -24,12 +25,15 @@ class NewPipeResolver(http: OkHttpClient) : StreamResolver {
         initOnce(http)
     }
 
-    override suspend fun resolve(videoId: String): ResolvedStream? = withContext(Dispatchers.IO) {
+    override suspend fun resolve(videoId: String, quality: AudioQuality): ResolvedStream? = withContext(Dispatchers.IO) {
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
-        val best = info.audioStreams
-            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .maxByOrNull { it.averageBitrate }
-            ?: return@withContext null
+        val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        // averageBitrate is in kbps.
+        val best = when (quality) {
+            AudioQuality.HIGH -> streams.maxByOrNull { it.averageBitrate }
+            AudioQuality.NORMAL -> streams.minByOrNull { kotlin.math.abs(it.averageBitrate - 70) }
+            AudioQuality.LOW -> streams.minByOrNull { it.averageBitrate }
+        } ?: return@withContext null
         ResolvedStream(
             url = best.content,
             mimeType = best.format?.mimeType ?: "audio/*",

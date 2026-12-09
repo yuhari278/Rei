@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import app.tunebox.core.model.AudioQuality
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -71,6 +72,22 @@ class Settings(context: Context) {
         store.edit { it[HIDDEN_ON_HOME] = it[HIDDEN_ON_HOME].orEmpty() - item.encode() }
     }
 
+    /** Audio quality on Wi-Fi (or any unmetered network). */
+    val wifiQuality: Flow<AudioQuality> = store.data.map { it[WIFI_QUALITY].toQuality() }
+
+    /** Audio quality on mobile data (or any metered network). */
+    val mobileQuality: Flow<AudioQuality> = store.data.map { it[MOBILE_QUALITY].toQuality() }
+
+    suspend fun setWifiQuality(quality: AudioQuality) {
+        store.edit { it[WIFI_QUALITY] = quality.name }
+    }
+
+    suspend fun setMobileQuality(quality: AudioQuality) {
+        store.edit { it[MOBILE_QUALITY] = quality.name }
+    }
+
+    private fun String?.toQuality() = AudioQuality.entries.firstOrNull { it.name == this } ?: AudioQuality.HIGH
+
     /** When the queue ends, keep playing songs like the last one. */
     val autoplay: Flow<Boolean> = store.data.map { it[AUTOPLAY] ?: true }
 
@@ -106,6 +123,8 @@ class Settings(context: Context) {
         val THEME = stringPreferencesKey("theme_mode")
         val REGION = stringPreferencesKey("region")
         val AUTOPLAY = booleanPreferencesKey("autoplay")
+        val WIFI_QUALITY = stringPreferencesKey("audio_quality_wifi")
+        val MOBILE_QUALITY = stringPreferencesKey("audio_quality_mobile")
         val HIDDEN_ON_HOME = stringSetPreferencesKey("hidden_on_home")
         val CACHE_ENABLED = booleanPreferencesKey("cache_enabled")
         val PREBUFFER_COUNT = intPreferencesKey("prebuffer_count")

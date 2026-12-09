@@ -1,5 +1,6 @@
 package app.tunebox.core.stream
 
+import app.tunebox.core.model.AudioQuality
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -24,6 +25,18 @@ class ParsingTest {
         assertEquals("audio/webm", stream.mimeType)
         assertEquals(4_000_000L, stream.contentLength)
         assertEquals(1_700_000_000_000L, stream.expiresAtMillis)
+    }
+
+    @Test
+    fun picksTheFormatForEachQuality() {
+        val all = listOf(251, 250, 249, 140, 139).map { format(it, "audio/webm", "https://a/$it") }
+        assertEquals("https://a/251", VisionOsResolver.pickAudio(all, AudioQuality.HIGH)?.url)
+        assertEquals("https://a/250", VisionOsResolver.pickAudio(all, AudioQuality.NORMAL)?.url)
+        assertEquals("https://a/249", VisionOsResolver.pickAudio(all, AudioQuality.LOW)?.url)
+        // Only AAC: low falls back to 139, normal and high to 140.
+        val aac = listOf(140, 139).map { format(it, "audio/mp4", "https://a/$it") }
+        assertEquals("https://a/139", VisionOsResolver.pickAudio(aac, AudioQuality.LOW)?.url)
+        assertEquals("https://a/140", VisionOsResolver.pickAudio(aac, AudioQuality.NORMAL)?.url)
     }
 
     @Test
