@@ -20,5 +20,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Home-screen players. -->
+        <receiver
+            android:name=".widget.SmallPlayerWidgetReceiver"
+            android:exported="true"
+            android:label="Tunebox player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_player_small" />
+        </receiver>
+        <receiver
+            android:name=".widget.LargePlayerWidgetReceiver"
+            android:exported="true"
+            android:label="Tunebox player (large)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_player_large" />
+        </receiver>
     </application>
 </manifest>

@@ -9,6 +9,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application>
+        <!-- Android Auto: this app plays media. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!-- Album art for Android Auto, which loads browse artwork only from content URIs. -->
+        <provider
+            android:name="app.tunebox.core.player.ArtworkProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true" />
+
         <!-- MediaBrowserService too, so Android Auto and older controllers find it. -->
         <service
             android:name="app.tunebox.core.player.PlaybackService"

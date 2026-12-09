@@ -53,6 +53,13 @@ import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import app.tunebox.core.data.AccountRepository
+import com.google.common.collect.ImmutableList
+import kotlinx.coroutines.CancellationException
+import com.google.common.util.concurrent.SettableFuture
+import androidx.media3.session.MediaConstants
+import android.graphics.Bitmap
+import kotlinx.coroutines.withContext
 
 /**
  * Owns the player. Everything that controls playback — the app's UI, the notification,
@@ -69,6 +76,13 @@ class PlaybackService : MediaLibraryService() {
     private val repository: MusicRepository by inject()
     private val library: LocalLibrary by inject()
     private val downloads: Downloads by inject()
+    private val accounts: AccountRepository by inject()
+    private val nowPlaying: NowPlaying by inject()
+
+    /** The current song's artwork for the widgets, by artwork URI. */
+    private var artwork: Pair<Uri, Bitmap?>? = null
+    private var artworkJob: Job? = null
+    private lateinit var browseTree: BrowseTree
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: MediaLibrarySession? = null
     private lateinit var prebufferer: Prebufferer
@@ -108,6 +122,7 @@ class PlaybackService : MediaLibraryService() {
         val dataSources = DownloadedFirstDataSource.Factory(downloads, notDownloaded)
         prebufferer = Prebufferer(cached, songCache, streams, scope, isDownloaded = downloads::isDownloaded)
         radio = Radio(repository, scope)
+        browseTree = BrowseTree(this, repository, accounts, library, downloads)
         // Start after 1 s of audio instead of the default 2.5 s, so music starts sooner.
         // Buffer whole songs (a few MB of audio; ExoPlayer's ~13 MB audio cap still
         // applies): a song that's fully loaded survives network drops, and once it is,
@@ -151,6 +166,15 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) recordPlay(player)
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_METADATA_CHANGED,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_TIMELINE_CHANGED,
+                    )
+                ) {
+                    updateNowPlaying(player)
+                }
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
                     streams.unpinAllBut(currentAndNext(player))
                     prefetchNext(player)
@@ -204,6 +228,40 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         session = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
+    }
+
+    /** Tell the widgets what's playing; fetches the artwork when the song changes. */
+    @OptIn(UnstableApi::class) // the session's bitmap loader
+    private fun updateNowPlaying(player: Player) {
+        val metadata = player.mediaMetadata
+        val uri = metadata.artworkUri
+        val bitmap = artwork?.takeIf { it.first == uri }?.second
+        nowPlaying.update(
+            NowPlaying.Info(
+                hasMedia = player.mediaItemCount > 0,
+                title = metadata.title?.toString(),
+                artist = metadata.artist?.toString(),
+                artwork = bitmap,
+                // Paused-but-about-to-play (buffering) shows as playing, like the notification.
+                isPlaying = player.playWhenReady,
+            ),
+        )
+        if (uri == null || artwork?.first == uri) return
+        artwork = uri to null
+        artworkJob?.cancel()
+        val loading = session?.bitmapLoader?.loadBitmap(uri) ?: return
+        artworkJob = scope.launch {
+            val loaded = try {
+                withContext(Dispatchers.IO) { loading.get() }.let(::scaledForWidget)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (artwork?.first != uri) return@launch
+            artwork = uri to loaded
+            updateNowPlaying(player)
+        }
     }
 
     /** Add the song that's starting to the listening history. */
@@ -381,6 +439,17 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // Android Auto and other apps send just the picked song's ID, or a voice search.
+            if (controller.packageName != packageName && mediaItems.size == 1) {
+                val item = mediaItems.single()
+                val query = item.requestMetadata.searchQuery
+                if (query != null) return scope.future { playSearch(mediaSession, controller, query) }
+                browseTree.queueFor(item.mediaId)?.let { queue ->
+                    radio.reset()
+                    val items = queue.items.toMutableList()
+                    return super.onSetMediaItems(mediaSession, controller, items, queue.startIndex, startPositionMs)
+                }
+            }
             radio.reset()
             val start = mediaItems.getOrNull(if (startIndex == C.INDEX_UNSET) 0 else startIndex)
             if (start?.requestMetadata?.extras?.getBoolean(EXTRA_START_RADIO) == true) {
@@ -405,7 +474,109 @@ class PlaybackService : MediaLibraryService() {
                         .build(),
                 )
                 .build()
-            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+            // Lists, not grids, unless a folder asks otherwise.
+            val style = LibraryParams.Builder()
+                .setExtras(
+                    Bundle().apply {
+                        putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+                        putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+                    },
+                )
+                .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, style))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            try {
+                val children = browseTree.children(parentId)
+                val from = (page.toLong() * pageSize).coerceAtMost(children.size.toLong()).toInt()
+                val to = (from + pageSize).coerceAtMost(children.size)
+                LibraryResult.ofItemList(children.subList(from, to), params)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Tunebox", "browsing $parentId failed: ${e.message}")
+                LibraryResult.ofError(SessionError.ERROR_IO)
+            }
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(
+            browseTree.item(mediaId)?.let { LibraryResult.ofItem(it, null) }
+                ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE),
+        )
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            scope.launch {
+                val count = try {
+                    browseTree.search(query).size
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Tunebox", "search failed: ${e.message}")
+                    0
+                }
+                session.notifySearchResultChanged(browser, query, count, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            try {
+                val results = browseTree.search(query)
+                val from = (page.toLong() * pageSize).coerceAtMost(results.size.toLong()).toInt()
+                LibraryResult.ofItemList(results.subList(from, (from + pageSize).coerceAtMost(results.size)), params)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LibraryResult.ofError(SessionError.ERROR_IO)
+            }
+        }
+
+        /** "Play … on Tunebox": the top song for [query], followed by its radio. */
+        private suspend fun playSearch(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            query: String,
+        ): MediaSession.MediaItemsWithStartPosition {
+            val song = if (query.isBlank()) null else repository.searchSongs(query).firstOrNull()
+            if (song != null) {
+                radio.reset()
+                radio.start(session.player, song.id)
+                return MediaSession.MediaItemsWithStartPosition(listOf(song.toMediaItem()), 0, C.TIME_UNSET)
+            }
+            // Nothing named ("play music on Tunebox") or found: carry on with the queue,
+            // or else replay what was played last.
+            val player = session.player
+            if (player.mediaItemCount > 0) {
+                val queue = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+                return MediaSession.MediaItemsWithStartPosition(queue, player.currentMediaItemIndex, player.currentPosition)
+            }
+            radio.reset()
+            val recent = library.history.first().take(RECENT_SONGS).map { it.toMediaItem() }
+            return MediaSession.MediaItemsWithStartPosition(recent, 0, C.TIME_UNSET)
         }
 
         /**
@@ -429,7 +600,34 @@ class PlaybackService : MediaLibraryService() {
 
         private const val MAX_RECOVERIES = 3
 
+        /** Played for "play music" with nothing queued. */
+        private const val RECENT_SONGS = 50
+
         /** Give a network that just came back a moment to settle. */
         private const val RECOVERY_DELAY_MS = 1_000L
     }
+}
+
+/** Run [block] in this scope as a [ListenableFuture], as Media3's callbacks want. */
+private fun <T> CoroutineScope.future(block: suspend () -> T): ListenableFuture<T> {
+    val future = SettableFuture.create<T>()
+    launch {
+        try {
+            future.set(block())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            future.cancel(false)
+            throw e
+        } catch (e: Throwable) {
+            future.setException(e)
+        }
+    }
+    return future
+}
+
+/** Widgets get their images in a size-limited parcel: keep artwork small. */
+private fun scaledForWidget(bitmap: Bitmap): Bitmap {
+    val max = 300
+    if (bitmap.width <= max && bitmap.height <= max) return bitmap
+    val scale = max.toFloat() / maxOf(bitmap.width, bitmap.height)
+    return Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
 }
