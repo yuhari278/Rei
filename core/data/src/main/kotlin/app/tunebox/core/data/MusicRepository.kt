@@ -4,6 +4,7 @@ import app.tunebox.core.innertube.BrowseParser
 import app.tunebox.core.innertube.InnerTubeClient
 import app.tunebox.core.innertube.SearchParser
 import app.tunebox.core.innertube.WatchParser
+import app.tunebox.core.model.ArtistPage
 import app.tunebox.core.model.CollectionPage
 import app.tunebox.core.model.HomePage
 import app.tunebox.core.model.LibraryPage
@@ -11,6 +12,7 @@ import app.tunebox.core.model.RadioPage
 import app.tunebox.core.model.SearchSuggestions
 import app.tunebox.core.model.SongsPage
 import app.tunebox.core.model.Song
+import app.tunebox.core.model.WatchTarget
 
 /**
  * The single place screens get music data from: combines the network (InnerTube) with
@@ -56,6 +58,12 @@ class MusicRepository(private val innerTube: InnerTubeClient) {
         )
         return page.copy(songs = page.songs.filter { it.id != videoId })
     }
+
+    suspend fun artist(browseId: String): ArtistPage = BrowseParser.artist(browseId, innerTube.browse(browseId))
+
+    /** The songs of a watch-page list, like an artist's Shuffle or Mix. */
+    suspend fun watchList(target: WatchTarget): RadioPage =
+        WatchParser.radio(innerTube.next(target.videoId, target.playlistId, target.params))
 
     suspend fun radioMore(continuation: String): RadioPage =
         WatchParser.radio(innerTube.nextContinuation(continuation))

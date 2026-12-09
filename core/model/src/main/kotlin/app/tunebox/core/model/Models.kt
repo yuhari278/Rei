@@ -30,6 +30,31 @@ data class Artist(
     val id: String,
     val name: String,
     val thumbnailUrl: String? = null,
+    /** "178K monthly audience". */
+    val subtitle: String? = null,
+)
+
+/** A list to play from YouTube's watch page: a song plus the playlist it starts (shuffle, mix). */
+data class WatchTarget(val videoId: String, val playlistId: String, val params: String? = null)
+
+/** An artist's page. */
+data class ArtistPage(
+    val id: String,
+    val name: String,
+    /** A wide banner photo. */
+    val bannerUrl: String? = null,
+    /** "54M monthly audience". */
+    val audience: String? = null,
+    val description: String? = null,
+    val topSongs: List<Song> = emptyList(),
+    /** The playlist of all their top songs ("See all"). */
+    val topSongsBrowseId: String? = null,
+    /** The artist's songs, shuffled. */
+    val shuffle: WatchTarget? = null,
+    /** Their songs mixed with similar artists'. */
+    val mix: WatchTarget? = null,
+    /** Albums, singles, videos, playlists, similar artists. */
+    val shelves: List<HomeShelf> = emptyList(),
 )
 
 enum class CollectionKind { ALBUM, PLAYLIST }
@@ -66,6 +91,7 @@ data class SongsPage(val songs: List<Song>, val continuation: String?)
 sealed interface HomeItem {
     data class SongItem(val song: Song) : HomeItem
     data class CollectionItem(val card: CollectionCard) : HomeItem
+    data class ArtistItem(val artist: Artist) : HomeItem
 }
 
 data class HomeShelf(val title: String, val items: List<HomeItem>)

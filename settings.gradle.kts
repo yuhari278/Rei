@@ -36,6 +36,7 @@ include(
     ":core:ui",
     ":feature:home",
     ":feature:collection",
+    ":feature:artist",
     ":feature:search",
     ":feature:library",
     ":feature:nowplaying",

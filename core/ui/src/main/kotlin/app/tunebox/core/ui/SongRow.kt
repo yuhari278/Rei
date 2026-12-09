@@ -1,7 +1,7 @@
 package app.tunebox.core.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,13 +26,17 @@ import app.tunebox.core.innertube.resizedThumbnail
 import app.tunebox.core.model.Song
 import coil3.compose.AsyncImage
 
+/** A song with its art, artists, album and length. Long-press or ⋮ opens [SongMenu]. */
 @Composable
 fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val hasMenu = LocalSongActions.current != null
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .combinedClickable(onClick = onClick, onLongClick = if (hasMenu) ({ menuOpen = true }) else null)
+            // The ⋮ button brings its own padding.
+            .padding(start = 16.dp, end = if (hasMenu) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(url = song.thumbnailUrl, size = 52.dp)
@@ -42,6 +50,7 @@ fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        SongMenuButton(song, open = menuOpen, onOpenChange = { menuOpen = it })
     }
 }
 

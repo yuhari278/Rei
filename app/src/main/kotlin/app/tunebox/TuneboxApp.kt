@@ -16,8 +16,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,7 +34,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.tunebox.core.player.PlayerConnection
+import app.tunebox.feature.artist.ArtistScreen
+import app.tunebox.core.ui.LocalSongActions
 import app.tunebox.core.ui.MiniPlayer
+import app.tunebox.core.ui.SongActions
 import app.tunebox.core.ui.R as UiR
 import app.tunebox.feature.collection.CollectionScreen
 import app.tunebox.feature.home.HomeScreen
@@ -54,6 +59,10 @@ private const val LOGIN_ROUTE = "login"
 
 private fun collectionRoute(browseId: String) = "collection/${Uri.encode(browseId)}"
 
+private const val ARTIST_ROUTE = "artist/{browseId}"
+
+private fun artistRoute(browseId: String) = "artist/${Uri.encode(browseId)}"
+
 @Composable
 fun TuneboxApp(player: PlayerConnection) {
     val navController = rememberNavController()
@@ -66,96 +75,130 @@ fun TuneboxApp(player: PlayerConnection) {
         Tab.entries.firstOrNull { it.route == backStack?.destination?.route }?.let { lastTab = it }
     }
     val showNowPlaying = nowPlayingOpen && playerState.hasMedia
+    // The ⋮ menu on every song.
+    val songActions = remember(player, navController) {
+        SongActions(
+            startRadio = player::playRadio,
+            playNext = player::playNext,
+            addToQueue = player::addToQueue,
+            openArtist = { id -> navController.navigate(artistRoute(id)) },
+            openAlbum = { id -> navController.navigate(collectionRoute(id)) },
+        )
+    }
 
-    Box {
-        Scaffold(
-            bottomBar = bottomBar@{
-                // Google's sign-in page gets the whole screen: tapping away mid-sign-in would abandon it.
-                if (backStack?.destination?.route == LOGIN_ROUTE) return@bottomBar
-                Column {
-                    if (playerState.hasMedia) {
-                        MiniPlayer(
-                            title = playerState.title ?: "Unknown",
-                            artist = playerState.artist,
-                            isPlaying = playerState.isPlaying,
-                            onTogglePlay = player::togglePlayPause,
-                            artworkUrl = playerState.artworkUrl,
-                            isLoading = playerState.isLoading,
-                            error = playerState.error,
-                            onClick = { nowPlayingOpen = true },
-                        )
-                    }
-                    NavigationBar {
-                        val route = backStack?.destination?.route
-                        Tab.entries.forEach { tab ->
-                            // Pages opened from a tab (settings, albums, sign-in) keep that tab highlighted.
-                            val selected = if (Tab.entries.any { it.route == route }) route == tab.route else tab == lastTab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(painterResource(tab.icon), contentDescription = null) },
-                                label = { Text(tab.label) },
+    CompositionLocalProvider(LocalSongActions provides songActions) {
+        Box {
+            Scaffold(
+                bottomBar = bottomBar@{
+                    // Google's sign-in page gets the whole screen: tapping away mid-sign-in would abandon it.
+                    if (backStack?.destination?.route == LOGIN_ROUTE) return@bottomBar
+                    Column {
+                        if (playerState.hasMedia) {
+                            MiniPlayer(
+                                title = playerState.title ?: "Unknown",
+                                artist = playerState.artist,
+                                isPlaying = playerState.isPlaying,
+                                onTogglePlay = player::togglePlayPause,
+                                artworkUrl = playerState.artworkUrl,
+                                isLoading = playerState.isLoading,
+                                error = playerState.error,
+                                onClick = { nowPlayingOpen = true },
                             )
                         }
+                        NavigationBar {
+                            val route = backStack?.destination?.route
+                            Tab.entries.forEach { tab ->
+                                // Pages opened from a tab (settings, albums, sign-in) keep that tab highlighted.
+                                val selected = if (Tab.entries.any { it.route == route }) route == tab.route else tab == lastTab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = {
+                                        navController.navigate(tab.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                                    label = { Text(tab.label) },
+                                )
+                            }
+                        }
                     }
+                },
+            ) { padding ->
+                NavHost(
+                    navController = navController,
+                    startDestination = Tab.Home.route,
+                    // Consumed, so a screen's imePadding() only adds what the keyboard covers beyond the bars.
+                    modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+                ) {
+                    composable(Tab.Home.route) {
+                        HomeScreen(
+                            onOpenSettings = { navController.navigate(SETTINGS_ROUTE) },
+                            // One song from a shelf: play it, then songs like it.
+                            onPlay = { songs, index -> player.playRadio(songs[index]) },
+                            onOpenCollection = { card -> navController.navigate(collectionRoute(card.browseId)) },
+                            onOpenArtist = { artist -> navController.navigate(artistRoute(artist.id)) },
+                        )
+                    }
+                    composable(
+                        ARTIST_ROUTE,
+                        arguments = listOf(navArgument("browseId") { type = NavType.StringType }),
+                    ) { entry ->
+                        ArtistScreen(
+                            browseId = entry.arguments?.getString("browseId").orEmpty(),
+                            onBack = { navController.popBackStack() },
+                            onPlay = { songs, index -> player.play(songs, index, shuffle = false) },
+                            onPlayRadio = player::playRadio,
+                            onOpenCollection = { id -> navController.navigate(collectionRoute(id)) },
+                            onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
+                        )
+                    }
+                    composable(
+                        COLLECTION_ROUTE,
+                        arguments = listOf(navArgument("browseId") { type = NavType.StringType }),
+                    ) { entry ->
+                        CollectionScreen(
+                            browseId = entry.arguments?.getString("browseId").orEmpty(),
+                            onBack = { navController.popBackStack() },
+                            onPlay = player::play,
+                            onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
+                        )
+                    }
+                    composable(Tab.Search.route) { SearchScreen(onPlay = { songs, index -> player.playRadio(songs[index]) }) }
+                    composable(Tab.Library.route) {
+                        LibraryScreen(
+                            onSignIn = { navController.navigate(LOGIN_ROUTE) },
+                            onOpenCollection = { browseId -> navController.navigate(collectionRoute(browseId)) },
+                        )
+                    }
+                    composable(SETTINGS_ROUTE) {
+                        SettingsScreen(
+                            onBack = { navController.popBackStack() },
+                            onSignIn = { navController.navigate(LOGIN_ROUTE) },
+                        )
+                    }
+                    composable(LOGIN_ROUTE) { LoginScreen(onClose = { navController.popBackStack() }) }
                 }
-            },
-        ) { padding ->
-            NavHost(
-                navController = navController,
-                startDestination = Tab.Home.route,
-                // Consumed, so a screen's imePadding() only adds what the keyboard covers beyond the bars.
-                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-            ) {
-                composable(Tab.Home.route) {
-                    HomeScreen(
-                        onOpenSettings = { navController.navigate(SETTINGS_ROUTE) },
-                        // One song from a shelf: play it, then songs like it.
-                        onPlay = { songs, index -> player.playRadio(songs[index]) },
-                        onOpenCollection = { card -> navController.navigate(collectionRoute(card.browseId)) },
-                    )
-                }
-                composable(
-                    COLLECTION_ROUTE,
-                    arguments = listOf(navArgument("browseId") { type = NavType.StringType }),
-                ) { entry ->
-                    CollectionScreen(
-                        browseId = entry.arguments?.getString("browseId").orEmpty(),
-                        onBack = { navController.popBackStack() },
-                        onPlay = player::play,
-                    )
-                }
-                composable(Tab.Search.route) { SearchScreen(onPlay = { songs, index -> player.playRadio(songs[index]) }) }
-                composable(Tab.Library.route) {
-                    LibraryScreen(
-                        onSignIn = { navController.navigate(LOGIN_ROUTE) },
-                        onOpenCollection = { browseId -> navController.navigate(collectionRoute(browseId)) },
-                    )
-                }
-                composable(SETTINGS_ROUTE) {
-                    SettingsScreen(
-                        onBack = { navController.popBackStack() },
-                        onSignIn = { navController.navigate(LOGIN_ROUTE) },
-                    )
-                }
-                composable(LOGIN_ROUTE) { LoginScreen(onClose = { navController.popBackStack() }) }
             }
-        }
 
-        AnimatedVisibility(
-            visible = showNowPlaying,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-        ) {
-            // Registered while the screen is up, so it's after (and wins over) the NavHost's.
-            BackHandler { nowPlayingOpen = false }
-            NowPlayingScreen(player = player, onCollapse = { nowPlayingOpen = false })
+            AnimatedVisibility(
+                visible = showNowPlaying,
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it },
+            ) {
+                // Registered while the screen is up, so it's after (and wins over) the NavHost's.
+                BackHandler { nowPlayingOpen = false }
+                NowPlayingScreen(
+                    player = player,
+                    onCollapse = { nowPlayingOpen = false },
+                    onOpenArtist = { id ->
+                        nowPlayingOpen = false
+                        navController.navigate(artistRoute(id))
+                    },
+                )
+            }
         }
     }
 }

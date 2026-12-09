@@ -49,6 +49,7 @@ dependencies {
     implementation(project(":core:stream"))
     implementation(project(":feature:home"))
     implementation(project(":feature:collection"))
+    implementation(project(":feature:artist"))
     implementation(project(":feature:search"))
     implementation(project(":feature:library"))
     implementation(project(":feature:nowplaying"))

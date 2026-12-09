@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -75,7 +76,12 @@ import kotlinx.coroutines.withContext
 
 /** The full-screen player: big artwork, a seek bar and the transport controls. */
 @Composable
-fun NowPlayingScreen(player: PlayerConnection, onCollapse: () -> Unit, modifier: Modifier = Modifier) {
+fun NowPlayingScreen(
+    player: PlayerConnection,
+    onCollapse: () -> Unit,
+    onOpenArtist: (browseId: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val state by player.state.collectAsStateWithLifecycle()
     var queueOpen by remember { mutableStateOf(false) }
 
@@ -185,12 +191,14 @@ fun NowPlayingScreen(player: PlayerConnection, onCollapse: () -> Unit, modifier:
                 )
                 val subtitle = state.error?.let { "Can't play: $it" }
                     ?: listOfNotNull(state.artist, state.album).joinToString(" • ")
+                val artistId = state.artistId?.takeIf { state.error == null }
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = if (artistId != null) Modifier.clickable { onOpenArtist(artistId) } else Modifier,
                 )
             }
 

@@ -1,6 +1,8 @@
 package app.tunebox.core.innertube
 
 import app.tunebox.core.model.AlbumRef
+import app.tunebox.core.model.Artist
+import app.tunebox.core.model.ArtistPage
 import app.tunebox.core.model.ArtistRef
 import app.tunebox.core.model.CollectionCard
 import app.tunebox.core.model.CollectionKind
@@ -11,6 +13,7 @@ import app.tunebox.core.model.HomeShelf
 import app.tunebox.core.model.LibraryPage
 import app.tunebox.core.model.Song
 import app.tunebox.core.model.SongsPage
+import app.tunebox.core.model.WatchTarget
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -45,7 +48,7 @@ object BrowseParser {
         continuation = sectionList.path("continuations", 0, "nextContinuationData", "continuation").string(),
     )
 
-    /** A carousel shelf; null if it has nothing this app can show yet (artists, moods). */
+    /** A carousel shelf; null if it has nothing this app can show yet (moods). */
     private fun shelf(shelf: JsonElement?): HomeShelf? {
         shelf ?: return null
         val title = shelf.path("header", "musicCarouselShelfBasicHeaderRenderer", "title").runsText()
@@ -58,7 +61,7 @@ object BrowseParser {
         return if (title.isBlank() || items.isEmpty()) null else HomeShelf(title, items)
     }
 
-    /** A square card: an album, a playlist, or a video/song to play directly. */
+    /** A card: an album, a playlist, an artist, or a video/song to play directly. */
     private fun twoRowItem(item: JsonElement?): HomeItem? {
         item ?: return null
         val title = item.path("title").runsText().ifBlank { return null }
@@ -73,6 +76,11 @@ object BrowseParser {
             return HomeItem.SongItem(Song(id = videoId, title = title, artists = artists, thumbnailUrl = thumbnail))
         }
         val browseId = endpoint.path("browseEndpoint", "browseId").string() ?: return null
+        if (endpoint.pageType() == "MUSIC_PAGE_TYPE_ARTIST") {
+            return HomeItem.ArtistItem(
+                Artist(browseId, title, thumbnail, subtitleRuns.joinToString("") { it.text() }.ifBlank { null }),
+            )
+        }
         val kind = when (endpoint.pageType()) {
             "MUSIC_PAGE_TYPE_ALBUM", "MUSIC_PAGE_TYPE_AUDIOBOOK" -> CollectionKind.ALBUM
             "MUSIC_PAGE_TYPE_PLAYLIST" -> CollectionKind.PLAYLIST
@@ -87,6 +95,43 @@ object BrowseParser {
                 thumbnailUrl = thumbnail,
             ),
         )
+    }
+
+    // ---- Artists ----
+
+    fun isArtist(browseId: String) = browseId.startsWith("UC")
+
+    /** An artist's page (`UC…`): header, top songs, then shelves of albums, videos, similar artists. */
+    fun artist(browseId: String, response: JsonObject): ArtistPage {
+        val header = response.path("header").let { it.path("musicImmersiveHeaderRenderer") ?: it.path("musicVisualHeaderRenderer") }
+        val sections = response.path(
+            "contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents",
+        ).array()
+        val top = sections.firstNotNullOfOrNull { it.path("musicShelfRenderer") }
+        return ArtistPage(
+            id = browseId,
+            name = header.path("title").runsText(),
+            bannerUrl = header.path("thumbnail", "musicThumbnailRenderer", "thumbnail").largestThumbnail(),
+            audience = header.path("monthlyListenerCount").runsText().ifBlank { null },
+            description = (
+                header.path("description").runsText().ifBlank { null }
+                    ?: sections.firstNotNullOfOrNull { it.path("musicDescriptionShelfRenderer", "description").runsText().ifBlank { null } }
+                )?.substringBefore("\n\nFrom Wikipedia")?.trim(),
+            topSongs = top.path("contents").array().mapNotNull { row ->
+                (row.path("musicResponsiveListItemRenderer") as? JsonObject)?.let(SearchParser::songRow)
+            },
+            topSongsBrowseId = top.path("title", "runs", 0, "navigationEndpoint", "browseEndpoint", "browseId").string()
+                ?: top.path("bottomEndpoint", "browseEndpoint", "browseId").string(),
+            shuffle = watchTarget(header.path("playButton", "buttonRenderer", "navigationEndpoint", "watchEndpoint")),
+            mix = watchTarget(header.path("startRadioButton", "buttonRenderer", "navigationEndpoint", "watchEndpoint")),
+            shelves = sections.mapNotNull { shelf(it.path("musicCarouselShelfRenderer")) },
+        )
+    }
+
+    private fun watchTarget(endpoint: JsonElement?): WatchTarget? {
+        val videoId = endpoint.path("videoId").string() ?: return null
+        val playlistId = endpoint.path("playlistId").string() ?: return null
+        return WatchTarget(videoId, playlistId, endpoint.path("params").string())
     }
 
     // ---- Library (signed in) ----

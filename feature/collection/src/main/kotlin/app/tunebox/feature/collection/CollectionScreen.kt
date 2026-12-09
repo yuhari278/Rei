@@ -1,6 +1,7 @@
 package app.tunebox.feature.collection
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -35,12 +38,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tunebox.core.innertube.BrowseParser
 import app.tunebox.core.model.CollectionKind
 import app.tunebox.core.model.CollectionPage
 import app.tunebox.core.model.Song
 import app.tunebox.core.ui.Artwork
+import app.tunebox.core.ui.LocalSongActions
 import app.tunebox.core.ui.PlaceholderScreen
 import app.tunebox.core.ui.R
+import app.tunebox.core.ui.SongMenuButton
 import app.tunebox.core.ui.SongRow
 import app.tunebox.core.ui.formatDuration
 import org.koin.compose.viewmodel.koinViewModel
@@ -52,6 +58,7 @@ fun CollectionScreen(
     browseId: String,
     onBack: () -> Unit,
     onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
+    onOpenArtist: (browseId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CollectionViewModel = koinViewModel(key = browseId) { parametersOf(browseId) },
 ) {
@@ -62,7 +69,7 @@ fun CollectionScreen(
         }
         val page = state.page
         when {
-            page != null -> Songs(page, state.loadingMore, onPlay, onNearEnd = viewModel::loadMore)
+            page != null -> Songs(page, state.loadingMore, onPlay, onOpenArtist, onNearEnd = viewModel::loadMore)
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -87,6 +94,7 @@ private fun Songs(
     page: CollectionPage,
     loadingMore: Boolean,
     onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
+    onOpenArtist: (browseId: String) -> Unit,
     onNearEnd: () -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -106,6 +114,7 @@ private fun Songs(
                 page = page,
                 onPlay = { onPlay(songs, 0, false) },
                 onShuffle = { onPlay(songs, songs.indices.random(), true) },
+                onOpenArtist = onOpenArtist,
             )
         }
         itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
@@ -126,7 +135,7 @@ private fun Songs(
 }
 
 @Composable
-private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Unit) {
+private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Unit, onOpenArtist: (browseId: String) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -141,11 +150,15 @@ private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Un
             modifier = Modifier.padding(top = 16.dp),
         )
         if (page.artists.isNotEmpty()) {
+            // Opens the first linked artist (an album by "A & B" opens A).
+            val artistId = page.artists.firstNotNullOfOrNull { it.id }?.takeIf { BrowseParser.isArtist(it) }
             Text(
                 page.artists.joinToString(", ") { it.name },
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .then(if (artistId != null) Modifier.clickable { onOpenArtist(artistId) } else Modifier),
             )
         }
         listOf(page.subtitle, page.info).filter { it.isNotBlank() }.forEach { line ->
@@ -183,8 +196,13 @@ private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Un
 /** An album track: its number instead of artwork, since every track has the same cover. */
 @Composable
 private fun TrackRow(number: Int, song: Song, onClick: () -> Unit) {
+    val hasMenu = LocalSongActions.current != null
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = if (hasMenu) ({ menuOpen = true }) else null)
+            .padding(start = 16.dp, end = if (hasMenu) 4.dp else 16.dp, top = if (hasMenu) 4.dp else 12.dp, bottom = if (hasMenu) 4.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -212,5 +230,7 @@ private fun TrackRow(number: Int, song: Song, onClick: () -> Unit) {
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
+        // Every track is from this album, so no "Go to album".
+        SongMenuButton(song, open = menuOpen, onOpenChange = { menuOpen = it }, showAlbum = false)
     }
 }

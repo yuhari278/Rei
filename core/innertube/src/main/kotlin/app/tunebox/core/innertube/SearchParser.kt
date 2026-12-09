@@ -85,9 +85,10 @@ object SearchParser {
                     !(index == 0 && text in KIND_LABELS) -> artists += ArtistRef(null, text)
             }
         }
-        // Album and playlist rows: album link in the third column, duration in a fixed column.
+        // Album and playlist rows: album link in a later column (third, or fourth on artist
+        // pages after "267M plays"), duration in a fixed column.
         if (album == null) {
-            album = columns.getOrNull(2).orEmpty().firstNotNullOfOrNull { run ->
+            album = columns.drop(2).flatten().firstNotNullOfOrNull { run ->
                 val endpoint = run.path("navigationEndpoint")
                 val browseId = endpoint.path("browseEndpoint", "browseId").string()
                 if (endpoint.pageType() == "MUSIC_PAGE_TYPE_ALBUM" && browseId != null) AlbumRef(browseId, run.text()) else null

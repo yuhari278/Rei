@@ -31,6 +31,8 @@ data class PlayerState(
     val hasMedia: Boolean = false,
     val title: String? = null,
     val artist: String? = null,
+    /** The artist's channel ID, when the song came with a link to it. */
+    val artistId: String? = null,
     val album: String? = null,
     val artworkUrl: String? = null,
     /** Null until the stream's length is known. */
@@ -108,6 +110,20 @@ class PlayerConnection(private val context: Context) {
         player.play()
     }
 
+    /** Put [song] right after the current one; with nothing playing, play it. */
+    fun playNext(song: Song) {
+        val player = controller ?: return
+        if (player.mediaItemCount == 0) return play(listOf(song), 0)
+        player.addMediaItem(player.currentMediaItemIndex + 1, song.toMediaItem())
+    }
+
+    /** Add [song] to the end of the queue; with nothing playing, play it. */
+    fun addToQueue(song: Song) {
+        val player = controller ?: return
+        if (player.mediaItemCount == 0) return play(listOf(song), 0)
+        player.addMediaItem(song.toMediaItem())
+    }
+
     /** Replace the songs after the current one with a radio of it. */
     fun startRadio() {
         controller?.sendCustomCommand(PlaybackService.START_RADIO, Bundle.EMPTY)
@@ -172,6 +188,7 @@ class PlayerConnection(private val context: Context) {
             hasMedia = player.mediaItemCount > 0,
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
+            artistId = player.currentMediaItem?.mediaMetadata?.extras?.getString(EXTRA_ARTIST_ID),
             album = metadata.albumTitle?.toString(),
             artworkUrl = metadata.artworkUri?.toString(),
             durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 },
