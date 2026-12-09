@@ -40,14 +40,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunebox.core.model.Song
+import app.tunebox.core.ui.ArtistRow
 import app.tunebox.core.ui.PlaceholderScreen
 import app.tunebox.core.ui.SongRow
 import org.koin.compose.viewmodel.koinViewModel
 
-/** [onPlay]: play these songs, starting at the given index. */
+/** [onPlay]: play these songs, starting at the given index. [onOpenArtist]: by channel ID. */
 @Composable
 fun SearchScreen(
     onPlay: (songs: List<Song>, index: Int) -> Unit,
+    onOpenArtist: (browseId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SearchViewModel = koinViewModel(),
 ) {
@@ -114,6 +116,10 @@ fun SearchScreen(
                     dismissKeyboard()
                     onPlay(suggestions.songs, index)
                 },
+                onOpenArtist = { id ->
+                    dismissKeyboard()
+                    onOpenArtist(id)
+                },
             )
             return@Column
         }
@@ -124,11 +130,18 @@ fun SearchScreen(
             }
             is SearchUiState.Results.Error ->
                 PlaceholderScreen(title = "Search failed", note = results.message)
-            is SearchUiState.Results.Songs ->
-                if (results.songs.isEmpty()) {
-                    PlaceholderScreen(title = "No songs found", note = "Try different words")
+            is SearchUiState.Results.Found ->
+                if (results.songs.isEmpty() && results.artists.isEmpty()) {
+                    PlaceholderScreen(title = "Nothing found", note = "Try different words")
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
+                        if (results.artists.isNotEmpty()) {
+                            item(key = "artists-title") { SectionTitle("Artists", Modifier.padding(start = 16.dp)) }
+                            items(results.artists, key = { "a:${it.id}" }) { artist ->
+                                ArtistRow(artist = artist, onClick = { onOpenArtist(artist.id) })
+                            }
+                            item(key = "songs-title") { SectionTitle("Songs", Modifier.padding(start = 16.dp, top = 8.dp)) }
+                        }
                         itemsIndexed(results.songs, key = { _, song -> song.id }) { index, song ->
                             SongRow(song = song, onClick = { onPlay(results.songs, index) })
                         }
@@ -151,7 +164,7 @@ private fun StartPage(
     onPlay: (index: Int) -> Unit,
 ) {
     if (history.isEmpty()) {
-        PlaceholderScreen(title = "Search", note = "Find songs and tap one to play")
+        PlaceholderScreen(title = "Search", note = "Find songs and artists")
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -196,6 +209,7 @@ private fun Suggestions(
     onSearch: (String) -> Unit,
     onFill: (String) -> Unit,
     onPlay: (index: Int) -> Unit,
+    onOpenArtist: (browseId: String) -> Unit,
 ) {
     val fresh = suggestions.queries.filterNot { query -> pastSearches.any { it.equals(query, ignoreCase = true) } }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -219,8 +233,13 @@ private fun Suggestions(
                 onAction = { onFill(query) },
             )
         }
-        if (suggestions.songs.isNotEmpty()) {
+        if (suggestions.artists.isNotEmpty() || suggestions.songs.isNotEmpty()) {
             item(key = "divider") { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+        }
+        items(suggestions.artists, key = { "a:${it.id}" }) { artist ->
+            ArtistRow(artist = artist, onClick = { onOpenArtist(artist.id) })
+        }
+        if (suggestions.songs.isNotEmpty()) {
             itemsIndexed(suggestions.songs, key = { _, song -> "s:${song.id}" }) { index, song ->
                 SongRow(song = song, onClick = { onPlay(index) })
             }

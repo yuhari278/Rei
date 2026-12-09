@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunebox.core.model.Artist
 import app.tunebox.core.model.ArtistPage
+import app.tunebox.core.model.BrowseTarget
 import app.tunebox.core.model.CollectionCard
 import app.tunebox.core.model.Song
 import app.tunebox.core.ui.PlaceholderScreen
@@ -68,6 +69,7 @@ fun ArtistScreen(
     onPlayRadio: (Song) -> Unit,
     onOpenCollection: (browseId: String) -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
+    onOpenMore: (target: BrowseTarget, title: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ArtistViewModel = koinViewModel(key = browseId) { parametersOf(browseId) },
 ) {
@@ -91,6 +93,7 @@ fun ArtistScreen(
                 onPlayRadio = onPlayRadio,
                 onOpenCollection = onOpenCollection,
                 onOpenArtist = onOpenArtist,
+                onOpenMore = onOpenMore,
             )
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
@@ -129,6 +132,7 @@ private fun Content(
     onPlayRadio: (Song) -> Unit,
     onOpenCollection: (browseId: String) -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
+    onOpenMore: (target: BrowseTarget, title: String) -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item(key = "header") {
@@ -145,7 +149,7 @@ private fun Content(
         page.shelves.forEachIndexed { index, shelf ->
             item(key = "shelf:$index:${shelf.title}") {
                 Column {
-                    SectionTitle(shelf.title)
+                    SectionTitle(shelf.title, action = shelf.more?.let { more -> "More" to { onOpenMore(more, shelf.title) } })
                     ShelfItems(
                         shelf.items,
                         // A video or single song from a shelf: play it, then songs like it.

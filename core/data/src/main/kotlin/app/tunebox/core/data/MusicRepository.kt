@@ -13,6 +13,13 @@ import app.tunebox.core.model.SearchSuggestions
 import app.tunebox.core.model.SongsPage
 import app.tunebox.core.model.Song
 import app.tunebox.core.model.WatchTarget
+import app.tunebox.core.model.Artist
+import app.tunebox.core.model.AccountEditFailed
+import app.tunebox.core.model.PlaylistOption
+import app.tunebox.core.innertube.PlaylistEditParser
+import app.tunebox.core.model.BrowseTarget
+import app.tunebox.core.model.GridPage
+import app.tunebox.core.model.HomeShelf
 
 /**
  * The single place screens get music data from: combines the network (InnerTube) with
@@ -21,6 +28,12 @@ import app.tunebox.core.model.WatchTarget
 class MusicRepository(private val innerTube: InnerTubeClient) {
     suspend fun searchSongs(query: String): List<Song> =
         SearchParser.songs(innerTube.search(query, params = SearchParser.SONGS_FILTER))
+
+    suspend fun searchArtists(query: String): List<Artist> =
+        SearchParser.artists(innerTube.search(query, params = SearchParser.ARTISTS_FILTER))
+
+    /** A page of cards, like all of an artist's singles (a shelf's [HomeShelf.more]). */
+    suspend fun grid(target: BrowseTarget): GridPage = BrowseParser.grid(innerTube.browse(target.browseId, target.params))
 
     suspend fun home(): HomePage = BrowseParser.home(innerTube.browse(BrowseParser.HOME))
 
@@ -67,6 +80,35 @@ class MusicRepository(private val innerTube: InnerTubeClient) {
 
     suspend fun radioMore(continuation: String): RadioPage =
         WatchParser.radio(innerTube.nextContinuation(continuation))
+
+    // ---- Signed in: changes to your account ----
+
+    /** Whether [videoId] is liked; null when signed out. */
+    suspend fun isLiked(videoId: String): Boolean? = PlaylistEditParser.likeStatus(innerTube.next(videoId))
+
+    suspend fun setLiked(videoId: String, liked: Boolean) {
+        innerTube.like(videoId, liked)
+    }
+
+    suspend fun playlistOptions(videoId: String): List<PlaylistOption> =
+        PlaylistEditParser.playlistOptions(innerTube.addToPlaylistOptions(videoId))
+
+    /** Add [videoId] to your playlist; Liked Music means liking it. Throws if YouTube refuses (already there). */
+    suspend fun addToPlaylist(playlistId: String, videoId: String) {
+        if (playlistId == PlaylistEditParser.LIKED_MUSIC) return setLiked(videoId, true)
+        val result = PlaylistEditParser.editResult(innerTube.addToPlaylist(playlistId, videoId))
+        if (result is PlaylistEditParser.EditResult.Refused) {
+            throw AccountEditFailed(result.reason ?: "YouTube didn't add the song")
+        }
+    }
+
+    /** Remove [song] (its [Song.setVideoId] entry) from your playlist [browseId] (`VL…`). */
+    suspend fun removeFromPlaylist(browseId: String, song: Song) {
+        val setVideoId = song.setVideoId ?: throw AccountEditFailed("This song can't be removed")
+        val response = innerTube.removeFromPlaylist(browseId.removePrefix("VL"), song.id, setVideoId)
+        val result = PlaylistEditParser.editResult(response)
+        if (result is PlaylistEditParser.EditResult.Refused) throw AccountEditFailed(result.reason ?: "YouTube didn't remove the song")
+    }
 
     suspend fun searchSuggestions(input: String): SearchSuggestions =
         SearchParser.suggestions(innerTube.searchSuggestions(input))

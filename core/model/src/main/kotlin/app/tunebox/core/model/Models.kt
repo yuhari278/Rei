@@ -8,11 +8,27 @@ data class Song(
     val album: AlbumRef? = null,
     val durationMs: Long? = null,
     val thumbnailUrl: String? = null,
+    /** This song's entry in a playlist, which removing it needs (a song can be in one twice). */
+    val setVideoId: String? = null,
 )
+
+/** One of your playlists, for "Save to playlist". */
+data class PlaylistOption(
+    /** Without the "VL" prefix browse IDs have. */
+    val playlistId: String,
+    val title: String,
+    /** "14 tracks". */
+    val subtitle: String = "",
+    val thumbnailUrl: String? = null,
+)
+
+/** Thrown when YouTube didn't make a change to your account (like, playlist edit). */
+class AccountEditFailed(message: String) : Exception(message)
 
 /** What YouTube Music suggests while a search is being typed. */
 data class SearchSuggestions(
     val queries: List<String> = emptyList(),
+    val artists: List<Artist> = emptyList(),
     val songs: List<Song> = emptyList(),
 )
 
@@ -83,6 +99,8 @@ data class CollectionPage(
     val songs: List<Song> = emptyList(),
     /** More songs to load (playlists past 100 songs). */
     val continuation: String? = null,
+    /** Your own playlist: songs can be removed from it. */
+    val editable: Boolean = false,
 )
 
 /** A page of more songs for a [CollectionPage]. */
@@ -94,7 +112,18 @@ sealed interface HomeItem {
     data class ArtistItem(val artist: Artist) : HomeItem
 }
 
-data class HomeShelf(val title: String, val items: List<HomeItem>)
+data class HomeShelf(
+    val title: String,
+    val items: List<HomeItem>,
+    /** The page with all of them (an artist's albums or singles), when there's more. */
+    val more: BrowseTarget? = null,
+)
+
+/** A browse page to open: an ID plus the params some pages need. */
+data class BrowseTarget(val browseId: String, val params: String? = null)
+
+/** A page of cards, like all of an artist's singles. */
+data class GridPage(val title: String, val items: List<HomeItem>)
 
 data class HomePage(val shelves: List<HomeShelf>, val continuation: String?)
 

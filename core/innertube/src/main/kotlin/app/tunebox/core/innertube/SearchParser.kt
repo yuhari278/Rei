@@ -1,6 +1,7 @@
 package app.tunebox.core.innertube
 
 import app.tunebox.core.model.AlbumRef
+import app.tunebox.core.model.Artist
 import app.tunebox.core.model.ArtistRef
 import app.tunebox.core.model.SearchSuggestions
 import app.tunebox.core.model.Song
@@ -19,6 +20,35 @@ object SearchParser {
     /** Search `params` that limit results to songs (ytm-rs: `Filter::Songs`). */
     const val SONGS_FILTER = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
 
+    /** Search `params` that limit results to artists (ytm-rs: `Filter::Artists`). */
+    const val ARTISTS_FILTER = "EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+
+    /** An artists-only search: "Tulus", "Artist • 51.5M monthly audience". */
+    fun artists(response: JsonObject): List<Artist> =
+        response.path("contents", "tabbedSearchResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents")
+            .array()
+            .flatMap { it.path("musicShelfRenderer", "contents").array() }
+            .mapNotNull { row -> (row.path("musicResponsiveListItemRenderer") as? JsonObject)?.let(::artistRow) }
+
+    /** A row linking to an artist's page; null for anything else. */
+    internal fun artistRow(row: JsonObject): Artist? {
+        val endpoint = row.path("navigationEndpoint")
+        if (endpoint.pageType() != "MUSIC_PAGE_TYPE_ARTIST") return null
+        val id = endpoint.path("browseEndpoint", "browseId").string() ?: return null
+        val columns = row.path("flexColumns").array()
+            .map { it.path("musicResponsiveListItemFlexColumnRenderer", "text", "runs").array() }
+        val name = columns.getOrNull(0).orEmpty().joinToString("") { it.text() }.ifBlank { return null }
+        var subtitle = columns.getOrNull(1).orEmpty()
+        if (subtitle.firstOrNull()?.text() == "Artist" && subtitle.getOrNull(1)?.text()?.trim() == "•") subtitle = subtitle.drop(2)
+        return Artist(
+            id = id,
+            name = name,
+            thumbnailUrl = row.path("thumbnail", "musicThumbnailRenderer", "thumbnail", "thumbnails")
+                .array().lastOrNull()?.path("url")?.string(),
+            subtitle = subtitle.joinToString("") { it.text() }.ifBlank { null },
+        )
+    }
+
     fun songs(response: JsonObject): List<Song> =
         response.path("contents", "tabbedSearchResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents")
             .array()
@@ -27,8 +57,7 @@ object SearchParser {
 
     /**
      * A `get_search_suggestions` response: text suggestions in the first section, then
-     * quick results (songs, videos, artists, albums). Only playable ones are kept for now,
-     * since there are no artist or album pages yet.
+     * quick results (songs, videos, artists, albums). Songs and artists are kept.
      */
     fun suggestions(response: JsonObject): SearchSuggestions {
         val items = response.path("contents").array()
@@ -45,7 +74,8 @@ object SearchParser {
             }
             songRow(row)
         }
-        return SearchSuggestions(queries.distinct(), songs.distinctBy { it.id })
+        val artists = items.mapNotNull { item -> (item.path("musicResponsiveListItemRenderer") as? JsonObject)?.let(::artistRow) }
+        return SearchSuggestions(queries.distinct(), artists.distinctBy { it.id }, songs.distinctBy { it.id })
     }
 
     /** A `musicResponsiveListItemRenderer` row: title, then "Artist • Album • 3:22". */
@@ -107,6 +137,7 @@ object SearchParser {
             durationMs = durationMs,
             thumbnailUrl = row.path("thumbnail", "musicThumbnailRenderer", "thumbnail", "thumbnails")
                 .array().lastOrNull()?.path("url")?.string(),
+            setVideoId = row.path("playlistItemData", "playlistSetVideoId").string(),
         )
     }
 

@@ -21,6 +21,8 @@ class SongActions(
     val addToQueue: (Song) -> Unit,
     val openArtist: (browseId: String) -> Unit,
     val openAlbum: (browseId: String) -> Unit,
+    /** Null when signed out. */
+    val saveToPlaylist: ((Song) -> Unit)? = null,
 )
 
 /** Null (no menu) unless the app provides it. */
@@ -31,19 +33,34 @@ val LocalSongActions = staticCompositionLocalOf<SongActions?> { null }
  * Nothing when there are no [SongActions].
  */
 @Composable
-fun SongMenuButton(song: Song, open: Boolean, onOpenChange: (Boolean) -> Unit, showAlbum: Boolean = true) {
+fun SongMenuButton(
+    song: Song,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    showAlbum: Boolean = true,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+) {
     if (LocalSongActions.current == null) return
     Box {
         IconButton(onClick = { onOpenChange(true) }) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options for ${song.title}")
         }
-        SongMenu(song, expanded = open, onDismiss = { onOpenChange(false) }, showAlbum = showAlbum)
+        SongMenu(song, expanded = open, onDismiss = { onOpenChange(false) }, showAlbum = showAlbum, onRemoveFromPlaylist = onRemoveFromPlaylist)
     }
 }
 
-/** Start radio, Play next, Add to queue, Go to artist, Go to album. [showAlbum]: off on the album's own page. */
+/**
+ * Start radio, Play next, Add to queue, Save to playlist, Go to artist, Go to album.
+ * [showAlbum]: off on the album's own page. [onRemoveFromPlaylist]: on your own playlists.
+ */
 @Composable
-fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit, showAlbum: Boolean = true) {
+fun SongMenu(
+    song: Song,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    showAlbum: Boolean = true,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+) {
     val actions = LocalSongActions.current ?: return
     val context = LocalContext.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
@@ -64,6 +81,8 @@ fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit, showAlbum: Bo
             actions.addToQueue(song)
             Toast.makeText(context, "Added to queue", Toast.LENGTH_SHORT).show()
         }
+        actions.saveToPlaylist?.let { save -> item("Save to playlist") { save(song) } }
+        onRemoveFromPlaylist?.let { remove -> item("Remove from playlist") { remove() } }
         val artists = song.artists.filter { it.id != null && BrowseParser.isArtist(it.id!!) }
         artists.forEach { artist ->
             item(if (artists.size == 1) "Go to artist" else "Go to ${artist.name}") { actions.openArtist(artist.id!!) }

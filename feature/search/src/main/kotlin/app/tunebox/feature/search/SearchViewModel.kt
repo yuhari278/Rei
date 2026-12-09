@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.SearchHistory
+import app.tunebox.core.model.Artist
 import app.tunebox.core.model.SearchSuggestions
 import app.tunebox.core.model.Song
 import kotlinx.coroutines.CancellationException
@@ -30,7 +31,8 @@ data class SearchUiState(
     sealed interface Results {
         data object Idle : Results
         data object Loading : Results
-        data class Songs(val songs: List<Song>) : Results
+        /** The top few artists matching the search, then songs. */
+        data class Found(val artists: List<Artist>, val songs: List<Song>) : Results
         data class Error(val message: String) : Results
     }
 }
@@ -83,7 +85,7 @@ class SearchViewModel(
     }
 
     /** A failed lookup just contributes nothing. */
-    private suspend fun quietly(load: suspend () -> List<Song>): List<Song> = try {
+    private suspend fun <T> quietly(load: suspend () -> List<T>): List<T> = try {
         load()
     } catch (e: CancellationException) {
         throw e
@@ -137,7 +139,10 @@ class SearchViewModel(
         _state.update { it.copy(suggestions = null, results = SearchUiState.Results.Loading) }
         searchJob = viewModelScope.launch {
             val results = try {
-                SearchUiState.Results.Songs(repository.searchSongs(query))
+                // Artists are extra: a failed artist search still shows the songs.
+                val artists = async { quietly { repository.searchArtists(query) }.take(MAX_ARTISTS) }
+                val songs = repository.searchSongs(query)
+                SearchUiState.Results.Found(artists.await(), songs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -152,5 +157,6 @@ class SearchViewModel(
         const val RECOMMEND_FROM = 3
         const val MAX_RECOMMENDED = 10
         const val TOP_SONGS = 5
+        const val MAX_ARTISTS = 3
     }
 }

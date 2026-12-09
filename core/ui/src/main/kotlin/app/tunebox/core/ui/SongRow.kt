@@ -1,12 +1,14 @@
 package app.tunebox.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,12 +25,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tunebox.core.innertube.resizedThumbnail
+import app.tunebox.core.model.Artist
 import app.tunebox.core.model.Song
 import coil3.compose.AsyncImage
 
 /** A song with its art, artists, album and length. Long-press or ⋮ opens [SongMenu]. */
 @Composable
-fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SongRow(
+    song: Song,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+) {
     val hasMenu = LocalSongActions.current != null
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -50,7 +58,31 @@ fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        SongMenuButton(song, open = menuOpen, onOpenChange = { menuOpen = it })
+        SongMenuButton(song, open = menuOpen, onOpenChange = { menuOpen = it }, onRemoveFromPlaylist = onRemoveFromPlaylist)
+    }
+}
+
+/** An artist in a list (search): round photo, name, audience. */
+@Composable
+fun ArtistRow(artist: Artist, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(url = artist.thumbnailUrl, size = 52.dp, modifier = Modifier.clip(CircleShape))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(artist.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull("Artist", artist.subtitle).joinToString(" • "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -90,7 +90,7 @@ internal class Radio(
                 for (i in 0 until player.mediaItemCount) add(player.getMediaItemAt(i).mediaId)
             }
             val fresh = page.songs.filter { it.id !in queued }
-            player.addMediaItems(fresh.map { it.toMediaItem() })
+            player.addMediaItems(fresh.map { it.toMediaItem(fromRadio = true) })
             continuation = page.continuation
             // Nothing new (a radio that keeps repeating itself): don't ask again right away.
             if (fresh.isEmpty()) pausedUntil = SystemClock.elapsedRealtime() + RETRY_AFTER_MS

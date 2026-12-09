@@ -1,5 +1,6 @@
 package app.tunebox.feature.collection
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,13 +65,20 @@ fun CollectionScreen(
     viewModel: CollectionViewModel = koinViewModel(key = browseId) { parametersOf(browseId) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            viewModel.messageShown()
+        }
+    }
     Column(modifier.fillMaxSize()) {
         IconButton(onClick = onBack, modifier = Modifier.padding(8.dp)) {
             Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
         }
         val page = state.page
         when {
-            page != null -> Songs(page, state.loadingMore, onPlay, onOpenArtist, onNearEnd = viewModel::loadMore)
+            page != null -> Songs(page, state.loadingMore, onPlay, onOpenArtist, onNearEnd = viewModel::loadMore, onRemove = viewModel::remove)
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -96,6 +105,7 @@ private fun Songs(
     onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
     onNearEnd: () -> Unit,
+    onRemove: (Song) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val nearEnd by remember {
@@ -121,7 +131,11 @@ private fun Songs(
             if (page.kind == CollectionKind.ALBUM) {
                 TrackRow(number = index + 1, song = song, onClick = { onPlay(songs, index, null) })
             } else {
-                SongRow(song = song, onClick = { onPlay(songs, index, null) })
+                SongRow(
+                    song = song,
+                    onClick = { onPlay(songs, index, null) },
+                    onRemoveFromPlaylist = if (page.editable && song.setVideoId != null) ({ onRemove(song) }) else null,
+                )
             }
         }
         if (loadingMore) {

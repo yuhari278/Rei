@@ -4,9 +4,11 @@ import app.tunebox.core.model.AlbumRef
 import app.tunebox.core.model.Artist
 import app.tunebox.core.model.ArtistPage
 import app.tunebox.core.model.ArtistRef
+import app.tunebox.core.model.BrowseTarget
 import app.tunebox.core.model.CollectionCard
 import app.tunebox.core.model.CollectionKind
 import app.tunebox.core.model.CollectionPage
+import app.tunebox.core.model.GridPage
 import app.tunebox.core.model.HomeItem
 import app.tunebox.core.model.HomePage
 import app.tunebox.core.model.HomeShelf
@@ -51,14 +53,30 @@ object BrowseParser {
     /** A carousel shelf; null if it has nothing this app can show yet (moods). */
     private fun shelf(shelf: JsonElement?): HomeShelf? {
         shelf ?: return null
-        val title = shelf.path("header", "musicCarouselShelfBasicHeaderRenderer", "title").runsText()
+        val header = shelf.path("header", "musicCarouselShelfBasicHeaderRenderer")
+        val title = header.path("title").runsText()
+        val moreEndpoint = header.path("moreContentButton", "buttonRenderer", "navigationEndpoint", "browseEndpoint")
+            ?: header.path("title", "runs", 0, "navigationEndpoint", "browseEndpoint")
+        val more = moreEndpoint.path("browseId").string()?.let { BrowseTarget(it, moreEndpoint.path("params").string()) }
         val items = shelf.path("contents").array().mapNotNull { item ->
             (item.path("musicResponsiveListItemRenderer") as? JsonObject)
                 ?.let { SearchParser.songRow(it) }
                 ?.let { HomeItem.SongItem(it) }
                 ?: twoRowItem(item.path("musicTwoRowItemRenderer"))
         }
-        return if (title.isBlank() || items.isEmpty()) null else HomeShelf(title, items)
+        return if (title.isBlank() || items.isEmpty()) null else HomeShelf(title, items, more)
+    }
+
+    /** A page of cards (`gridRenderer`), like an artist's discography (`MPAD…`). */
+    fun grid(response: JsonObject): GridPage {
+        val sections = response.path(
+            "contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents",
+        ).array()
+        return GridPage(
+            title = response.path("header", "musicHeaderRenderer", "title").runsText(),
+            items = sections.flatMap { it.path("gridRenderer", "items").array() }
+                .mapNotNull { twoRowItem(it.path("musicTwoRowItemRenderer")) },
+        )
     }
 
     /** A card: an album, a playlist, an artist, or a video/song to play directly. */
@@ -178,9 +196,11 @@ object BrowseParser {
 
     fun collection(browseId: String, response: JsonObject): CollectionPage {
         val columns = response.path("contents", "twoColumnBrowseResultsRenderer")
-        val header = columns.path(
-            "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents", 0, "musicResponsiveHeaderRenderer",
-        )
+        val first = columns.path("tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents", 0)
+        // Your own playlists wrap the usual header in an editable one.
+        val editableHeader = first.path("musicEditablePlaylistDetailHeaderRenderer")
+        val header = first.path("musicResponsiveHeaderRenderer")
+            ?: editableHeader.path("header", "musicResponsiveHeaderRenderer")
         val kind = kindOf(browseId) ?: CollectionKind.PLAYLIST
         val title = header.path("title").runsText()
         val artists = header.path("straplineTextOne", "runs").array()
@@ -209,6 +229,7 @@ object BrowseParser {
                 )
             },
             continuation = songs.continuation,
+            editable = editableHeader != null && kind == CollectionKind.PLAYLIST,
         )
     }
 

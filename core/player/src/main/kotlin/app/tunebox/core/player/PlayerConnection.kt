@@ -117,11 +117,17 @@ class PlayerConnection(private val context: Context) {
         player.addMediaItem(player.currentMediaItemIndex + 1, song.toMediaItem())
     }
 
-    /** Add [song] to the end of the queue; with nothing playing, play it. */
+    /**
+     * Add [song] after the songs queued by hand, before any radio songs (like YouTube
+     * Music); with nothing playing, play it.
+     */
     fun addToQueue(song: Song) {
         val player = controller ?: return
         if (player.mediaItemCount == 0) return play(listOf(song), 0)
-        player.addMediaItem(song.toMediaItem())
+        val firstFromRadio = (player.currentMediaItemIndex + 1 until player.mediaItemCount).firstOrNull { i ->
+            player.getMediaItemAt(i).mediaMetadata.extras?.getBoolean(EXTRA_FROM_RADIO) == true
+        }
+        player.addMediaItem(firstFromRadio ?: player.mediaItemCount, song.toMediaItem())
     }
 
     /** Replace the songs after the current one with a radio of it. */

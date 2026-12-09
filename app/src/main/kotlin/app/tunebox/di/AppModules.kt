@@ -16,9 +16,11 @@ import app.tunebox.core.stream.StreamResolverChain
 import app.tunebox.core.stream.VisionOsResolver
 import app.tunebox.core.stream.YouTubePlayer
 import app.tunebox.feature.artist.ArtistViewModel
+import app.tunebox.feature.artist.GridViewModel
 import app.tunebox.feature.collection.CollectionViewModel
 import app.tunebox.feature.home.HomeViewModel
 import app.tunebox.feature.library.LibraryViewModel
+import app.tunebox.feature.library.SongAccountViewModel
 import app.tunebox.feature.search.SearchViewModel
 import app.tunebox.feature.settings.LoginViewModel
 import app.tunebox.feature.settings.SettingsViewModel
@@ -85,9 +87,11 @@ private val viewModelModule = module {
     viewModel { HomeViewModel(get(), get(), get()) }
     viewModel { params -> CollectionViewModel(params.get(), get()) }
     viewModel { params -> ArtistViewModel(params.get(), get()) }
+    viewModel { params -> GridViewModel(params.get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), deviceCountry(androidContext())) }
     viewModel { LoginViewModel(get()) }
     viewModel { LibraryViewModel(get(), get()) }
+    viewModel { SongAccountViewModel(get(), get()) }
 }
 
 val appModules = listOf(networkModule, streamModule, dataModule, playerModule, viewModelModule)

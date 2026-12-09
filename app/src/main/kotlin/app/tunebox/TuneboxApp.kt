@@ -23,7 +23,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.widget.Toast
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import app.tunebox.feature.library.SaveToPlaylistDialog
+import app.tunebox.feature.library.SongAccountViewModel
+import org.koin.compose.viewmodel.koinViewModel
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -35,6 +40,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.tunebox.core.player.PlayerConnection
 import app.tunebox.feature.artist.ArtistScreen
+import app.tunebox.feature.artist.GridScreen
+import app.tunebox.core.model.BrowseTarget
 import app.tunebox.core.ui.LocalSongActions
 import app.tunebox.core.ui.MiniPlayer
 import app.tunebox.core.ui.SongActions
@@ -63,6 +70,15 @@ private const val ARTIST_ROUTE = "artist/{browseId}"
 
 private fun artistRoute(browseId: String) = "artist/${Uri.encode(browseId)}"
 
+private const val GRID_ROUTE = "grid/{browseId}?params={params}&title={title}"
+
+private fun gridRoute(target: BrowseTarget, title: String) =
+    "grid/${Uri.encode(target.browseId)}?params=${Uri.encode(target.params.orEmpty())}&title=${Uri.encode(title)}"
+
+/** A shelf's "More": a playlist (an artist's videos) opens as one, anything else as a grid of cards. */
+private fun moreRoute(target: BrowseTarget, title: String) =
+    if (target.browseId.startsWith("VL") || target.browseId.startsWith("MPRE")) collectionRoute(target.browseId) else gridRoute(target, title)
+
 @Composable
 fun TuneboxApp(player: PlayerConnection) {
     val navController = rememberNavController()
@@ -75,16 +91,32 @@ fun TuneboxApp(player: PlayerConnection) {
         Tab.entries.firstOrNull { it.route == backStack?.destination?.route }?.let { lastTab = it }
     }
     val showNowPlaying = nowPlayingOpen && playerState.hasMedia
+    val account: SongAccountViewModel = koinViewModel()
+    val signedIn by account.signedIn.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(account) {
+        account.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
     // The ⋮ menu on every song.
-    val songActions = remember(player, navController) {
+    val songActions = remember(player, navController, signedIn) {
         SongActions(
             startRadio = player::playRadio,
             playNext = player::playNext,
             addToQueue = player::addToQueue,
             openArtist = { id -> navController.navigate(artistRoute(id)) },
             openAlbum = { id -> navController.navigate(collectionRoute(id)) },
+            saveToPlaylist = if (signedIn) account::openSave else null,
         )
     }
+    account.saving.collectAsStateWithLifecycle().value?.let { saving ->
+        SaveToPlaylistDialog(saving, onSave = account::save, onDismiss = account::dismissSave)
+    }
+    // Whether the song playing is liked, looked up while Now playing is open.
+    val currentSongId = playerState.queue.getOrNull(playerState.currentIndex)?.songId
+    LaunchedEffect(showNowPlaying, currentSongId, signedIn) {
+        if (showNowPlaying && signedIn && currentSongId != null) account.loadLike(currentSongId)
+    }
+    val like by account.like.collectAsStateWithLifecycle()
 
     CompositionLocalProvider(LocalSongActions provides songActions) {
         Box {
@@ -153,6 +185,28 @@ fun TuneboxApp(player: PlayerConnection) {
                             onPlayRadio = player::playRadio,
                             onOpenCollection = { id -> navController.navigate(collectionRoute(id)) },
                             onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
+                            onOpenMore = { target, title -> navController.navigate(moreRoute(target, title)) },
+                        )
+                    }
+                    composable(
+                        GRID_ROUTE,
+                        arguments = listOf(
+                            navArgument("browseId") { type = NavType.StringType },
+                            navArgument("params") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                        ),
+                    ) { entry ->
+                        val args = entry.arguments
+                        GridScreen(
+                            target = BrowseTarget(
+                                args?.getString("browseId").orEmpty(),
+                                args?.getString("params")?.ifEmpty { null },
+                            ),
+                            title = args?.getString("title").orEmpty(),
+                            onBack = { navController.popBackStack() },
+                            onPlayRadio = player::playRadio,
+                            onOpenCollection = { id -> navController.navigate(collectionRoute(id)) },
+                            onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
                         )
                     }
                     composable(
@@ -166,7 +220,12 @@ fun TuneboxApp(player: PlayerConnection) {
                             onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
                         )
                     }
-                    composable(Tab.Search.route) { SearchScreen(onPlay = { songs, index -> player.playRadio(songs[index]) }) }
+                    composable(Tab.Search.route) {
+                        SearchScreen(
+                            onPlay = { songs, index -> player.playRadio(songs[index]) },
+                            onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
+                        )
+                    }
                     composable(Tab.Library.route) {
                         LibraryScreen(
                             onSignIn = { navController.navigate(LOGIN_ROUTE) },
@@ -192,6 +251,8 @@ fun TuneboxApp(player: PlayerConnection) {
                 BackHandler { nowPlayingOpen = false }
                 NowPlayingScreen(
                     player = player,
+                    liked = like?.takeIf { signedIn && it.videoId == currentSongId }?.liked,
+                    onToggleLike = account::toggleLike,
                     onCollapse = { nowPlayingOpen = false },
                     onOpenArtist = { id ->
                         nowPlayingOpen = false

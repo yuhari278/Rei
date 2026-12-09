@@ -81,6 +81,9 @@ fun NowPlayingScreen(
     onCollapse: () -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Whether the song is liked; null hides the button (signed out, or still loading). */
+    liked: Boolean? = null,
+    onToggleLike: () -> Unit = {},
 ) {
     val state by player.state.collectAsStateWithLifecycle()
     var queueOpen by remember { mutableStateOf(false) }
@@ -158,6 +161,14 @@ fun NowPlayingScreen(
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
                 val context = LocalContext.current
+                if (liked != null) {
+                    IconButton(onClick = onToggleLike) {
+                        Icon(
+                            painterResource(if (liked) R.drawable.ic_thumb_up else R.drawable.ic_thumb_up_outline),
+                            contentDescription = if (liked) "Remove like" else "Like",
+                        )
+                    }
+                }
                 IconButton(onClick = {
                     player.startRadio()
                     Toast.makeText(context, "Up next: songs like this one", Toast.LENGTH_SHORT).show()

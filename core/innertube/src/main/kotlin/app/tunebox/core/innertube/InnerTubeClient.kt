@@ -7,7 +7,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -90,6 +92,47 @@ class InnerTubeClient(
         post("next") {
             put("continuation", token)
             put("isAudioOnly", true)
+        }
+
+    // ---- Signed in: changes to your account ----
+
+    /** Like [videoId] (adds it to Liked songs), or with [like] false, remove the like. */
+    suspend fun like(videoId: String, like: Boolean): JsonObject =
+        post(if (like) "like/like" else "like/removelike") {
+            putJsonObject("target") { put("videoId", videoId) }
+        }
+
+    /** Your playlists, each saying whether [videoId] is in it already. */
+    suspend fun addToPlaylistOptions(videoId: String): JsonObject =
+        post("playlist/get_add_to_playlist") {
+            putJsonArray("videoIds") { add(kotlinx.serialization.json.JsonPrimitive(videoId)) }
+        }
+
+    /** Add [videoId] to your playlist [playlistId] (no "VL" prefix). */
+    suspend fun addToPlaylist(playlistId: String, videoId: String): JsonObject =
+        post("browse/edit_playlist") {
+            put("playlistId", playlistId)
+            putJsonArray("actions") {
+                addJsonObject {
+                    put("action", "ACTION_ADD_VIDEO")
+                    put("addedVideoId", videoId)
+                    // CHECK refuses a song that's already there (SKIP would add it again).
+                    put("dedupeOption", "DEDUPE_OPTION_CHECK")
+                }
+            }
+        }
+
+    /** Remove one entry ([setVideoId]) of [videoId] from your playlist [playlistId]. */
+    suspend fun removeFromPlaylist(playlistId: String, videoId: String, setVideoId: String): JsonObject =
+        post("browse/edit_playlist") {
+            put("playlistId", playlistId)
+            putJsonArray("actions") {
+                addJsonObject {
+                    put("action", "ACTION_REMOVE_VIDEO")
+                    put("removedVideoId", videoId)
+                    put("setVideoId", setVideoId)
+                }
+            }
         }
 
     private suspend fun post(

@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
@@ -30,6 +31,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.unit.dp
 import app.tunebox.core.model.Artist
 import app.tunebox.core.model.CollectionCard
@@ -92,40 +97,82 @@ private fun CardRow(
                 is HomeItem.ArtistItem -> "a:${item.artist.id}"
             }
         }) { item ->
-            when (item) {
-                is HomeItem.CollectionItem -> Card(
-                    title = item.card.title,
-                    subtitle = item.card.subtitle,
-                    thumbnailUrl = item.card.thumbnailUrl,
-                    onClick = { onOpenCollection(item.card) },
-                    menu = onHideCollection?.let { onHide ->
-                        { expanded, onDismiss ->
-                            val label = if (item.card.kind == CollectionKind.ALBUM) "Don't show this album" else "Don't show this playlist"
-                            DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        onDismiss()
-                                        onHide(item.card)
-                                    },
-                                )
-                            }
-                        }
-                    },
-                )
-                is HomeItem.SongItem -> Card(
-                    title = item.song.title,
-                    subtitle = item.song.artists.joinToString(", ") { it.name },
-                    thumbnailUrl = item.song.thumbnailUrl,
-                    onClick = { onPlay(songs, songs.indexOf(item.song)) },
-                    menu = if (LocalSongActions.current != null) {
-                        { expanded, onDismiss -> SongMenu(item.song, expanded, onDismiss) }
-                    } else {
-                        null
-                    },
-                )
-                is HomeItem.ArtistItem -> ArtistCard(item.artist, onClick = { onOpenArtist(item.artist) })
-            }
+            ItemCard(item, songs, onPlay, onOpenCollection, onOpenArtist, onHideCollection)
+        }
+    }
+}
+
+@Composable
+private fun ItemCard(
+    item: HomeItem,
+    songs: List<Song>,
+    onPlay: (songs: List<Song>, index: Int) -> Unit,
+    onOpenCollection: (CollectionCard) -> Unit,
+    onOpenArtist: (Artist) -> Unit,
+    onHideCollection: ((CollectionCard) -> Unit)?,
+    width: Dp = 150.dp,
+) {
+    when (item) {
+        is HomeItem.CollectionItem -> Card(
+            width = width,
+            title = item.card.title,
+            subtitle = item.card.subtitle,
+            thumbnailUrl = item.card.thumbnailUrl,
+            onClick = { onOpenCollection(item.card) },
+            menu = onHideCollection?.let { onHide ->
+                { expanded, onDismiss ->
+                    val label = if (item.card.kind == CollectionKind.ALBUM) "Don't show this album" else "Don't show this playlist"
+                    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                onDismiss()
+                                onHide(item.card)
+                            },
+                        )
+                    }
+                }
+            },
+        )
+        is HomeItem.SongItem -> Card(
+            width = width,
+            title = item.song.title,
+            subtitle = item.song.artists.joinToString(", ") { it.name },
+            thumbnailUrl = item.song.thumbnailUrl,
+            onClick = { onPlay(songs, songs.indexOf(item.song)) },
+            menu = if (LocalSongActions.current != null) {
+                { expanded, onDismiss -> SongMenu(item.song, expanded, onDismiss) }
+            } else {
+                null
+            },
+        )
+        is HomeItem.ArtistItem -> ArtistCard(item.artist, onClick = { onOpenArtist(item.artist) }, width = width)
+    }
+}
+
+/** Cards two to a row, for a page of them (all of an artist's singles); [header] spans the width. */
+@Composable
+fun CardGrid(
+    items: List<HomeItem>,
+    onPlay: (songs: List<Song>, index: Int) -> Unit,
+    onOpenCollection: (CollectionCard) -> Unit,
+    onOpenArtist: (Artist) -> Unit,
+    modifier: Modifier = Modifier,
+    header: @Composable () -> Unit = {},
+) {
+    val songs = items.filterIsInstance<HomeItem.SongItem>().map { it.song }
+    val spacing = 12.dp
+    val width = ((LocalConfiguration.current.screenWidthDp.dp - 16.dp * 2 - spacing) / 2)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
+        gridItems(items) { item ->
+            ItemCard(item, songs, onPlay, onOpenCollection, onOpenArtist, onHideCollection = null, width = width)
         }
     }
 }
@@ -133,6 +180,7 @@ private fun CardRow(
 @Composable
 private fun Card(
     title: String,
+    width: Dp = 150.dp,
     subtitle: String,
     thumbnailUrl: String?,
     onClick: () -> Unit,
@@ -142,11 +190,11 @@ private fun Card(
     var menuOpen by remember { mutableStateOf(false) }
     Column(
         Modifier
-            .width(150.dp)
+            .width(width)
             .combinedClickable(onClick = onClick, onLongClick = if (menu != null) ({ menuOpen = true }) else null),
     ) {
         Box {
-            Artwork(url = thumbnailUrl, size = 150.dp)
+            Artwork(url = thumbnailUrl, size = width)
             menu?.invoke(menuOpen) { menuOpen = false }
         }
         CardText(title, subtitle, TextAlign.Start)
@@ -155,12 +203,12 @@ private fun Card(
 
 /** A round photo with the name under it. */
 @Composable
-private fun ArtistCard(artist: Artist, onClick: () -> Unit) {
+private fun ArtistCard(artist: Artist, onClick: () -> Unit, width: Dp = 150.dp) {
     Column(
-        Modifier.width(150.dp).combinedClickable(onClick = onClick),
+        Modifier.width(width).combinedClickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Artwork(url = artist.thumbnailUrl, size = 150.dp, modifier = Modifier.clip(CircleShape))
+        Artwork(url = artist.thumbnailUrl, size = width, modifier = Modifier.clip(CircleShape))
         CardText(artist.name, artist.subtitle.orEmpty(), TextAlign.Center)
     }
 }
