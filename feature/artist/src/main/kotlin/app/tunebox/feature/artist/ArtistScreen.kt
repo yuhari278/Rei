@@ -56,6 +56,7 @@ import app.tunebox.core.ui.SongRow
 import coil3.compose.AsyncImage
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import app.tunebox.core.ui.LocalBottomBarPadding
 
 /**
  * An artist: photo, Shuffle and Mix, top songs, then albums, videos and similar artists.
@@ -134,7 +135,7 @@ private fun Content(
     onOpenArtist: (browseId: String) -> Unit,
     onOpenMore: (target: BrowseTarget, title: String) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current + 16.dp)) {
         item(key = "header") {
             Header(page, startingList, onShuffle, onMix)
         }

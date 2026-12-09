@@ -39,6 +39,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tunebox.core.ui.DownloadIndicator
+import app.tunebox.core.ui.LocalDownloadStates
+import app.tunebox.core.model.DownloadStatus
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunebox.core.innertube.BrowseParser
 import app.tunebox.core.model.CollectionKind
@@ -53,6 +59,7 @@ import app.tunebox.core.ui.SongRow
 import app.tunebox.core.ui.formatDuration
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import app.tunebox.core.ui.LocalBottomBarPadding
 
 /** An album or playlist. [onPlay]: play these songs from an index, with shuffle on/off/unchanged. */
 @Composable
@@ -60,6 +67,8 @@ fun CollectionScreen(
     browseId: String,
     onBack: () -> Unit,
     onPlay: (songs: List<Song>, index: Int, shuffle: Boolean?) -> Unit,
+    onDownload: (CollectionPage) -> Unit,
+    onRemoveDownloads: (CollectionPage) -> Unit,
     onOpenArtist: (browseId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CollectionViewModel = koinViewModel(key = browseId) { parametersOf(browseId) },
@@ -78,7 +87,16 @@ fun CollectionScreen(
         }
         val page = state.page
         when {
-            page != null -> Songs(page, state.loadingMore, onPlay, onOpenArtist, onNearEnd = viewModel::loadMore, onRemove = viewModel::remove)
+            page != null -> Songs(
+                page,
+                state.loadingMore,
+                onPlay,
+                onOpenArtist,
+                onNearEnd = viewModel::loadMore,
+                onRemove = viewModel::remove,
+                onDownload = onDownload,
+                onRemoveDownloads = onRemoveDownloads,
+            )
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -106,6 +124,8 @@ private fun Songs(
     onOpenArtist: (browseId: String) -> Unit,
     onNearEnd: () -> Unit,
     onRemove: (Song) -> Unit,
+    onDownload: (CollectionPage) -> Unit,
+    onRemoveDownloads: (CollectionPage) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val nearEnd by remember {
@@ -118,13 +138,15 @@ private fun Songs(
         if (nearEnd) onNearEnd()
     }
     val songs = page.songs
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current + 16.dp)) {
         item(key = "header") {
             Header(
                 page = page,
                 onPlay = { onPlay(songs, 0, false) },
                 onShuffle = { onPlay(songs, songs.indices.random(), true) },
                 onOpenArtist = onOpenArtist,
+                onDownload = { onDownload(page) },
+                onRemoveDownloads = { onRemoveDownloads(page) },
             )
         }
         itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
@@ -149,7 +171,14 @@ private fun Songs(
 }
 
 @Composable
-private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Unit, onOpenArtist: (browseId: String) -> Unit) {
+private fun Header(
+    page: CollectionPage,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+    onOpenArtist: (browseId: String) -> Unit,
+    onDownload: () -> Unit,
+    onRemoveDownloads: () -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -185,7 +214,11 @@ private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Un
             )
         }
         if (page.songs.isNotEmpty()) {
-            Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Button(onClick = onPlay) {
                     Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -196,6 +229,7 @@ private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Un
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Shuffle")
                 }
+                DownloadAllButton(page, onDownload, onRemoveDownloads)
             }
         } else {
             Text(
@@ -204,6 +238,53 @@ private fun Header(page: CollectionPage, onPlay: () -> Unit, onShuffle: () -> Un
                 modifier = Modifier.padding(vertical = 24.dp),
             )
         }
+    }
+}
+
+/**
+ * Download every song (the ones loaded so far, for long playlists); once they're all
+ * downloaded, offers to remove them.
+ */
+@Composable
+private fun DownloadAllButton(page: CollectionPage, onDownload: () -> Unit, onRemoveDownloads: () -> Unit) {
+    val states = LocalDownloadStates.current
+    val statuses = page.songs.map { states[it.id]?.state }
+    val context = LocalContext.current
+    var confirmingRemove by rememberSaveable { mutableStateOf(false) }
+    when {
+        statuses.all { it == DownloadStatus.State.DONE } -> IconButton(onClick = { confirmingRemove = true }) {
+            Icon(
+                painterResource(R.drawable.ic_download_done),
+                contentDescription = "Remove downloads",
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        statuses.any { it == DownloadStatus.State.QUEUED || it == DownloadStatus.State.DOWNLOADING } -> {
+            val done = statuses.count { it == DownloadStatus.State.DONE }
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(progress = { done.toFloat() / statuses.size }, modifier = Modifier.size(24.dp))
+            }
+        }
+        else -> IconButton(onClick = {
+            onDownload()
+            Toast.makeText(context, "Downloading ${page.songs.size} songs", Toast.LENGTH_SHORT).show()
+        }) {
+            Icon(painterResource(R.drawable.ic_download), contentDescription = "Download")
+        }
+    }
+    if (confirmingRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmingRemove = false },
+            title = { Text("Remove downloads?") },
+            text = { Text("The ${page.songs.size} songs of ${page.title} will need the internet to play again.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingRemove = false
+                    onRemoveDownloads()
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingRemove = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -228,13 +309,16 @@ private fun TrackRow(number: Int, song: Song, onClick: () -> Unit) {
         )
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                song.artists.joinToString(", ") { it.name },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DownloadIndicator(LocalDownloadStates.current[song.id], Modifier.padding(end = 4.dp))
+                Text(
+                    song.artists.joinToString(", ") { it.name },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         song.durationMs?.let {
             Text(

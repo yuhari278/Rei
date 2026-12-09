@@ -14,6 +14,12 @@ import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
 import java.util.TreeSet
 
+/** Media3's own database (the song cache's and the downloads' indexes); one per app. */
+@OptIn(UnstableApi::class)
+class Media3Database(context: Context) {
+    internal val provider = StandaloneDatabaseProvider(context.applicationContext)
+}
+
 /**
  * Songs on disk, keyed by video ID and quality ([StreamUrlCache.cacheKey]; stream URLs
  * change every time they're resolved, so they can't be the key). Holds songs that were played and songs downloaded ahead; when
@@ -22,13 +28,13 @@ import java.util.TreeSet
  * One instance per process: SimpleCache locks its folder.
  */
 @OptIn(UnstableApi::class)
-class SongCache(context: Context) {
+class SongCache(context: Context, database: Media3Database) {
     private val evictor = ResizableLruEvictor(DEFAULT_MAX_BYTES)
 
     val cache: Cache = SimpleCache(
         File(context.filesDir, "song_cache"),
         evictor,
-        StandaloneDatabaseProvider(context),
+        database.provider,
     )
 
     /** Bytes in use. */

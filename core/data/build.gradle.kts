@@ -1,10 +1,16 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
     namespace = "app.tunebox.core.data"
+}
+
+ksp {
+    // Kept in git, so each database version's schema can be checked when writing migrations.
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -13,5 +19,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
-    // Phase 1: Room for history, likes and local playlists.
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    testImplementation(libs.junit)
 }

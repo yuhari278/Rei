@@ -24,6 +24,8 @@ internal class Prebufferer(
     private val songCache: SongCache,
     private val streams: StreamUrlCache,
     private val scope: CoroutineScope,
+    /** Downloaded songs don't need caching too. */
+    private val isDownloaded: (String) -> Boolean = { false },
 ) {
     private var job: Job? = null
 
@@ -58,7 +60,7 @@ internal class Prebufferer(
     }
 
     private fun CoroutineScope.download(videoId: String) {
-        if (songCache.isFullyCached(streams.cacheKey(videoId))) return
+        if (isDownloaded(videoId) || songCache.isFullyCached(streams.cacheKey(videoId))) return
         val started = System.nanoTime()
         val spec = DataSpec.Builder().setUri(StreamUrlCache.songUri(videoId)).build()
         val cacheWriter = CacheWriter(dataSources.createDataSource(), spec, null, null)

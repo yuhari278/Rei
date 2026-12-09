@@ -24,6 +24,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.tunebox.core.model.DownloadStatus
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import app.tunebox.core.innertube.resizedThumbnail
 import app.tunebox.core.model.Artist
 import app.tunebox.core.model.Song
@@ -50,15 +54,40 @@ fun SongRow(
         Artwork(url = song.thumbnailUrl, size = 52.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                song.subtitle(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DownloadIndicator(LocalDownloadStates.current[song.id], Modifier.padding(end = 4.dp))
+                Text(
+                    song.subtitle(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         SongMenuButton(song, open = menuOpen, onOpenChange = { menuOpen = it }, onRemoveFromPlaylist = onRemoveFromPlaylist)
+    }
+}
+
+/** A small tick for a downloaded song, a spinner while it downloads; nothing otherwise. */
+@Composable
+fun DownloadIndicator(status: DownloadStatus?, modifier: Modifier = Modifier) {
+    when (status?.state) {
+        DownloadStatus.State.DONE -> Icon(
+            painterResource(R.drawable.ic_download_done),
+            contentDescription = "Downloaded",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = modifier.size(16.dp),
+        )
+        DownloadStatus.State.QUEUED, DownloadStatus.State.DOWNLOADING -> {
+            val percent = status.percent
+            if (percent == null) {
+                CircularProgressIndicator(modifier = modifier.size(14.dp), strokeWidth = 2.dp)
+            } else {
+                CircularProgressIndicator(progress = { percent / 100f }, modifier = modifier.size(14.dp), strokeWidth = 2.dp)
+            }
+        }
+        DownloadStatus.State.FAILED, null -> Unit
     }
 }
 

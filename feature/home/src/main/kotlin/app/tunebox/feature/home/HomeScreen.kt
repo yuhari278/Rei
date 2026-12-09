@@ -61,6 +61,7 @@ import app.tunebox.core.ui.R
 import app.tunebox.core.ui.ShelfItems
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
+import app.tunebox.core.ui.LocalBottomBarPadding
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,7 +143,7 @@ private fun Shelves(
     LaunchedEffect(nearEnd, state.shelves.size) {
         if (nearEnd) onNearEnd()
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBarPadding.current + 16.dp)) {
         itemsIndexed(state.shelves, key = { index, shelf -> "$index:${shelf.title}" }) { _, shelf ->
             ShelfView(shelf, onPlay, onOpenCollection, onOpenArtist, onHide)
         }
