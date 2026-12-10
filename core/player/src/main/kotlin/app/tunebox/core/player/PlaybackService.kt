@@ -52,6 +52,7 @@ import org.koin.android.ext.android.inject
 import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import app.tunebox.core.model.Song
 import kotlinx.coroutines.flow.first
 import app.tunebox.core.data.AccountRepository
 import com.google.common.collect.ImmutableList
@@ -94,6 +95,9 @@ class PlaybackService : MediaLibraryService() {
     /** Waiting to retry a song the network failed, and how many times that's happened in a row. */
     private var recovery: Job? = null
     private var recoveries = 0
+
+    /** Songs whose missing details are being looked up, so a lookup isn't started twice. */
+    private val fillingIn = java.util.Collections.synchronizedSet(HashSet<String>())
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -161,7 +165,11 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) recoveries = 0
+                if (playbackState == Player.STATE_READY) {
+                    recoveries = 0
+                    // Back online after a failed lookup: try the song's details again.
+                    fillInDetails(player)
+                }
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
@@ -242,15 +250,25 @@ class PlaybackService : MediaLibraryService() {
         val item = player.currentMediaItem ?: return
         if (!item.mediaMetadata.artist.isNullOrBlank()) return
         val videoId = item.mediaId
+        if (!fillingIn.add(videoId)) return
         scope.launch {
-            val song = try {
-                repository.songDetails(videoId)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("Tunebox", "song details not loaded: ${e.message}")
-                null
-            } ?: return@launch
+            // A dropped connection shouldn't leave the song without an artist for good.
+            var song: Song? = null
+            for (wait in DETAILS_RETRY_MS) {
+                delay(wait)
+                song = try {
+                    repository.songDetails(videoId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    fillingIn.remove(videoId)
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Tunebox", "song details not loaded: ${e.message}")
+                    null
+                }
+                if (song != null) break
+            }
+            fillingIn.remove(videoId)
+            if (song == null) return@launch
             // The queue may have moved on meanwhile: update the item wherever it is now.
             val index = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == videoId } ?: return@launch
             val current = player.getMediaItemAt(index)
@@ -661,3 +679,6 @@ private fun scaledForWidget(bitmap: Bitmap): Bitmap {
     val scale = max.toFloat() / maxOf(bitmap.width, bitmap.height)
     return Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
 }
+
+/** Waits before each try at looking up a song's details: at once, then after a pause. */
+private val DETAILS_RETRY_MS = longArrayOf(0L, 3_000L, 10_000L)
