@@ -8,7 +8,6 @@ import app.tunebox.core.data.LocalLibrary
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.Settings
 import app.tunebox.core.model.HomeItem
-import app.tunebox.core.model.HomePage
 import app.tunebox.core.model.HomeShelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -75,6 +74,9 @@ class HomeViewModel(
         viewModelScope.launch { settings.showOnHome(item) }
     }
     private var continuation: String? = null
+
+    /** What this Home is saved as: one per region, signed in or not. */
+    private var savedAs = "home"
     private var loadJob: Job? = null
     private var moreJob: Job? = null
 
@@ -85,7 +87,12 @@ class HomeViewModel(
         viewModelScope.launch {
             combine(settings.region, signedIn) { region, isSignedIn -> region to isSignedIn }
                 .distinctUntilChanged()
-                .collect { load(refresh = false) }
+                .collect { (region, isSignedIn) ->
+                    savedAs = "home-${region ?: "auto"}-${if (isSignedIn) SIGNED_IN else "guest"}"
+                    // Signed out: your own Home isn't kept on the phone.
+                    if (!isSignedIn) orNull { repository.forgetSaved(SIGNED_IN) }
+                    load(refresh = false)
+                }
         }
     }
 
@@ -99,14 +106,16 @@ class HomeViewModel(
         }
         loadJob = viewModelScope.launch {
             try {
-                // The first page is short (2–3 shelves), and Song mixes is often on the next:
-                // load both before showing, so Home opens in order and nothing moves after.
-                var page = repository.home()
-                page.continuation?.let { token ->
-                    orNull { repository.homeMore(token) }?.let { more ->
-                        page = HomePage(page.shelves + more.shelves, more.continuation)
+                // Opening (not pulling to refresh): the last Home at once, while it loads.
+                if (!refresh) {
+                    orNull { repository.savedHome(savedAs) }?.let { saved ->
+                        val shelves = saved.shelves.map { if (it.style == HomeShelf.Style.QUICK_PICKS) fullPages(it) else it }
+                        _state.update { it.copy(shelves = topFirst(shelves), loading = false) }
                     }
                 }
+                // The first page is short (2–3 shelves), and Song mixes is often on the next:
+                // both come before showing, so Home opens in order and nothing moves after.
+                val page = repository.homeStart(savedAs)
                 continuation = page.continuation
                 val shelves = page.shelves.map { if (it.style == HomeShelf.Style.QUICK_PICKS) fullPages(it) else it }
                 _state.update { HomeUiState(shelves = topFirst(shelves), loading = false, loadCount = it.loadCount + 1) }
@@ -180,5 +189,8 @@ class HomeViewModel(
     private companion object {
         const val SONG_MIXES = "Song mixes"
         const val QUICK_PICKS_PAGE = 9
+
+        /** In the saved Home's name when signed in. */
+        const val SIGNED_IN = "account"
     }
 }

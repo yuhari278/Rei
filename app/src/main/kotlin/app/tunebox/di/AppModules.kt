@@ -4,6 +4,7 @@ import app.tunebox.core.data.AccountRepository
 import app.tunebox.core.data.AccountStore
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.SearchHistory
+import app.tunebox.core.data.SavedResponses
 import app.tunebox.core.data.Settings
 import app.tunebox.core.data.deviceCountry
 import app.tunebox.core.data.LocalLibrary
@@ -78,7 +79,7 @@ private val streamModule = module {
 
 private val dataModule = module {
     single { LrcLibClient(get()) }
-    single { MusicRepository(get(), get()) }
+    single { MusicRepository(get(), get(), SavedResponses(java.io.File(androidContext().cacheDir, "saved"))) }
     single { Settings(androidContext()) }
     single { SearchHistory(androidContext()) }
     single { AccountStore(androidContext()) }
