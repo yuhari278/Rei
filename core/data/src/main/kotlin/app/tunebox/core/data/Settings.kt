@@ -96,6 +96,13 @@ class Settings(context: Context) {
         store.edit { it[AUTOPLAY] = enabled }
     }
 
+    /** Turn down songs mastered louder than YouTube's target, so songs play at a similar volume. */
+    val volumeLevelling: Flow<Boolean> = store.data.map { it[VOLUME_LEVELLING] ?: true }
+
+    suspend fun setVolumeLevelling(enabled: Boolean) {
+        store.edit { it[VOLUME_LEVELLING] = enabled }
+    }
+
     suspend fun setRegion(country: String?) {
         store.edit { if (country == null) it.remove(REGION) else it[REGION] = country }
     }
@@ -141,6 +148,7 @@ class Settings(context: Context) {
         val QUICK_PICKS_GRID = booleanPreferencesKey("quick_picks_grid")
         val REGION = stringPreferencesKey("region")
         val AUTOPLAY = booleanPreferencesKey("autoplay")
+        val VOLUME_LEVELLING = booleanPreferencesKey("volume_levelling")
         val WIFI_QUALITY = stringPreferencesKey("audio_quality_wifi")
         val MOBILE_QUALITY = stringPreferencesKey("audio_quality_mobile")
         val HIDDEN_ON_HOME = stringSetPreferencesKey("hidden_on_home")

@@ -1,5 +1,11 @@
 package app.tunebox.feature.nowplaying
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ButtonDefaults
+import app.tunebox.core.player.SleepTimer
+import android.os.SystemClock
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.TextButton
@@ -363,6 +369,7 @@ fun NowPlayingScreen(
                     onClick = player::cycleRepeat,
                 )
             }
+            SleepTimerButton(player.sleepTimer, Modifier.padding(top = 8.dp))
             Spacer(Modifier.weight(0.4f))
         }
     }
@@ -456,3 +463,68 @@ private fun DownloadButton(songId: String, player: PlayerConnection) {
         )
     }
 }
+
+/** "Sleep timer", or how long until it stops, under the controls; opens the choices. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepTimerButton(timer: SleepTimer, modifier: Modifier = Modifier) {
+    val state by timer.state.collectAsStateWithLifecycle()
+    var choosing by remember { mutableStateOf(false) }
+    // A countdown, ticking each second while one is set.
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(state) {
+        while (state is SleepTimer.State.At) {
+            now = SystemClock.elapsedRealtime()
+            delay(1_000L - now % 1_000L)
+        }
+    }
+    val active = state != SleepTimer.State.Off
+    val label = when (val s = state) {
+        SleepTimer.State.Off -> "Sleep timer"
+        SleepTimer.State.EndOfSong -> "Stops after this song"
+        is SleepTimer.State.At -> "Stops in ${formatDuration(s.remainingMs(now))}"
+    }
+    TextButton(
+        onClick = { choosing = true },
+        modifier = modifier,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    ) {
+        Icon(painterResource(R.drawable.ic_bedtime), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label)
+    }
+    if (choosing) {
+        ModalBottomSheet(onDismissRequest = { choosing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.padding(bottom = 16.dp)) {
+                Text(
+                    "Stop playing",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                )
+                @Composable
+                fun choice(text: String, action: () -> Unit) = Text(
+                    text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            choosing = false
+                            action()
+                        }
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                )
+                SLEEP_MINUTES.forEach { minutes ->
+                    choice(if (minutes < 60) "In $minutes minutes" else "In ${minutes / 60} hour${if (minutes > 60) "s" else ""}") {
+                        timer.stopIn(minutes)
+                    }
+                }
+                choice("At the end of this song") { timer.stopAtEndOfSong() }
+                if (active) choice("Turn off timer") { timer.cancel() }
+            }
+        }
+    }
+}
+
+private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 120)

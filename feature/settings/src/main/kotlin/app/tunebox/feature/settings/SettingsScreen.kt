@@ -101,6 +101,12 @@ class SettingsViewModel(
         viewModelScope.launch { settings.setAutoplay(enabled) }
     }
 
+    val volumeLevelling = settings.volumeLevelling.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setVolumeLevelling(enabled: Boolean) {
+        viewModelScope.launch { settings.setVolumeLevelling(enabled) }
+    }
+
     val wifiQuality = settings.wifiQuality.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudioQuality.HIGH)
     val mobileQuality = settings.mobileQuality.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudioQuality.HIGH)
 
@@ -244,6 +250,13 @@ fun SettingsScreen(
             summary = "When the queue ends, keep playing songs like the last one",
             checked = autoplay,
             onCheckedChange = viewModel::setAutoplay,
+        )
+        val volumeLevelling by viewModel.volumeLevelling.collectAsStateWithLifecycle()
+        SwitchRow(
+            title = "Even out volume",
+            summary = "Turn down songs that are mastered louder, so each plays at a similar volume",
+            checked = volumeLevelling,
+            onCheckedChange = viewModel::setVolumeLevelling,
         )
         val wifiQuality by viewModel.wifiQuality.collectAsStateWithLifecycle()
         val mobileQuality by viewModel.mobileQuality.collectAsStateWithLifecycle()

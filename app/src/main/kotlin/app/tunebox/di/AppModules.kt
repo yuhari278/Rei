@@ -1,5 +1,7 @@
 package app.tunebox.di
 
+import app.tunebox.core.player.SleepTimer
+import app.tunebox.core.player.LoudnessStore
 import app.tunebox.core.data.AccountRepository
 import app.tunebox.core.data.AccountStore
 import app.tunebox.core.data.MusicRepository
@@ -67,12 +69,14 @@ private val networkModule = module {
 private val streamModule = module {
     single { YouTubePlayer(get(), get(), get<VisitorData>()::get) }
     // Progressive resolvers only for now; the HLS fallback needs an HLS media source.
+    single { LoudnessStore(androidContext()) }
     single {
         StreamUrlCache(
             StreamResolverChain(
                 listOf(VisionOsResolver(get()), NewPipeResolver(get())),
                 log = { Log.i("Tunebox", it) },
             ),
+            loudness = get(),
         )
     }
 }
@@ -88,7 +92,8 @@ private val dataModule = module {
 }
 
 private val playerModule = module {
-    single { PlayerConnection(androidContext()) }
+    single { SleepTimer() }
+    single { PlayerConnection(androidContext(), get()) }
     single { Media3Database(androidContext()) }
     single { SongCache(androidContext(), get()) }
     single { NowPlaying() }

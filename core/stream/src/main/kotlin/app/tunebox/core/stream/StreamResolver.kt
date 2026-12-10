@@ -37,6 +37,11 @@ data class ResolvedStream(
     val expiresAtMillis: Long? = null,
     /** An HLS playlist rather than a single file. */
     val isHls: Boolean = false,
+    /**
+     * How much louder than YouTube's target loudness (-14 LUFS) the song is, in dB; null if
+     * unknown. Volume levelling turns the song down by this much.
+     */
+    val loudnessDb: Float? = null,
     /** Which resolver produced it, for diagnosing breakage. */
     val resolvedBy: String = "",
 )

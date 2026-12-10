@@ -1,5 +1,9 @@
 package app.tunebox.widget
 
+import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityWithIntent
+import app.tunebox.core.player.ACTION_OPEN_PLAYER
+import androidx.glance.LocalContext
+import android.content.Intent
 import android.content.ComponentName
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -74,7 +78,12 @@ abstract class PlayerWidget(private val large: Boolean) : GlanceAppWidget(), Koi
 
     @Composable
     private fun Content(info: NowPlaying.Info) {
-        val openApp = actionStartActivity<MainActivity>()
+        // On a song, opens Now Playing, like the notification; otherwise just the app.
+        val openApp = if (info.hasMedia) {
+            actionStartActivityWithIntent(Intent(LocalContext.current, MainActivity::class.java).setAction(ACTION_OPEN_PLAYER))
+        } else {
+            actionStartActivity<MainActivity>()
+        }
         Row(
             GlanceModifier
                 .fillMaxSize()

@@ -1,5 +1,6 @@
 package app.tunebox.core.player
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
@@ -79,6 +80,13 @@ class PlaybackService : MediaLibraryService() {
     private val downloads: Downloads by inject()
     private val accounts: AccountRepository by inject()
     private val nowPlaying: NowPlaying by inject()
+    private val loudness: LoudnessStore by inject()
+    private var levelling = true
+    private val sleepTimer: SleepTimer by inject()
+    private var sleepJob: Job? = null
+
+    /** 1, or less while the sleep timer fades the song out; applied on top of levelling. */
+    private var fade = 1f
 
     /** The current song's artwork for the widgets, by artwork URI. */
     private var artwork: Pair<Uri, Bitmap?>? = null
@@ -164,6 +172,11 @@ class PlaybackService : MediaLibraryService() {
                 if (error.isNetworkFailure()) resumeWhenOnline(player)
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // The sleep timer's "end of this song" has paused it: that timer is done.
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepTimer.cancel()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     recoveries = 0
@@ -174,6 +187,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                    applyLevel(player)
                     recordPlay(player)
                     fillInDetails(player)
                 }
@@ -213,6 +227,19 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         scope.launch {
+            sleepTimer.state.collect { followSleepTimer(player, it) }
+        }
+        scope.launch {
+            settings.volumeLevelling.collect {
+                levelling = it
+                applyLevel(player)
+            }
+        }
+        // The first time a song plays, its loudness arrives with its stream, just after it starts.
+        loudness.onLearned = { videoId ->
+            scope.launch { if (player.currentMediaItem?.mediaId == videoId) applyLevel(player) }
+        }
+        scope.launch {
             settings.cache.collect {
                 cacheSettings = it
                 songCache.setMaxBytes(it.maxMegabytes * 1024L * 1024L)
@@ -238,7 +265,9 @@ class PlaybackService : MediaLibraryService() {
                 radio.topUp(player)
             }
         }
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
+            .apply { openPlayerIntent()?.let(::setSessionActivity) }
+            .build()
     }
 
     /**
@@ -310,6 +339,56 @@ class PlaybackService : MediaLibraryService() {
             artwork = uri to loaded
             updateNowPlaying(player)
         }
+    }
+
+    /** Volume levelling: the playing song at YouTube's target loudness (full volume when off). */
+    private fun applyLevel(player: Player) {
+        val videoId = player.currentMediaItem?.mediaId
+        val known = videoId?.let(loudness::get)
+        // Played from a download or the cache, so its stream (which carries the loudness)
+        // wasn't looked up: look it up in the background; onLearned applies it.
+        if (levelling && videoId != null && known == null) streams.prefetch(videoId)
+        val level = if (levelling && videoId != null) LoudnessStore.volumeFor(known) else 1f
+        val volume = level * fade
+        if (player.volume != volume && fade == 1f) Log.i("Tunebox", "volume ${"%.2f".format(volume)} for $videoId (loudness $known dB)")
+        player.volume = volume
+    }
+
+    /**
+     * Carry out the sleep timer: at its time, fade the song out over [SLEEP_FADE_MS] and
+     * pause; or pause when the song ends. A new setting replaces the old one.
+     */
+    @OptIn(UnstableApi::class) // pauseAtEndOfMediaItems
+    private fun followSleepTimer(player: ExoPlayer, state: SleepTimer.State) {
+        sleepJob?.cancel()
+        player.pauseAtEndOfMediaItems = state == SleepTimer.State.EndOfSong
+        if (fade != 1f) {
+            fade = 1f
+            applyLevel(player)
+        }
+        if (state !is SleepTimer.State.At) return
+        sleepJob = scope.launch {
+            delay((state.remainingMs() - SLEEP_FADE_MS).coerceAtLeast(0L))
+            val steps = 20
+            for (step in steps - 1 downTo 0) {
+                fade = step / steps.toFloat()
+                applyLevel(player)
+                delay(SLEEP_FADE_MS / steps)
+            }
+            player.pause()
+            fade = 1f
+            applyLevel(player)
+            Log.i("Tunebox", "sleep timer: paused")
+            sleepTimer.cancel()
+        }
+    }
+
+    /** Tapping the notification: the app, opened on Now Playing. */
+    private fun openPlayerIntent(): PendingIntent? {
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return null
+        launch.action = ACTION_OPEN_PLAYER
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     /** Add the song that's starting to the listening history. */
@@ -438,6 +517,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        loudness.onLearned = null
+        // Nothing left to stop.
+        sleepTimer.cancel()
         prebufferer.stop()
         scope.cancel()
         session?.run {
@@ -647,6 +729,9 @@ class PlaybackService : MediaLibraryService() {
         val START_RADIO = SessionCommand("app.tunebox.START_RADIO", Bundle.EMPTY)
 
         private const val MAX_RECOVERIES = 3
+
+        /** How long the sleep timer takes to fade a song out before pausing. */
+        private const val SLEEP_FADE_MS = 10_000L
 
         /** Played for "play music" with nothing queued. */
         private const val RECENT_SONGS = 50

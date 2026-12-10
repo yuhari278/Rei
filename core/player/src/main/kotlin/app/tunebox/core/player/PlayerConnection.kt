@@ -54,7 +54,7 @@ data class PlayerState(
  * The UI's link to [PlaybackService], through a [MediaController]. Connect while the UI is
  * visible (onStart) and release when it isn't (onStop); playback carries on in the service.
  */
-class PlayerConnection(private val context: Context) {
+class PlayerConnection(private val context: Context, val sleepTimer: SleepTimer = SleepTimer()) {
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
@@ -251,3 +251,6 @@ class PlayerConnection(private val context: Context) {
         }
     }
 }
+
+/** The intent action that opens the app on Now Playing: the notification and widgets send it. */
+const val ACTION_OPEN_PLAYER = "app.tunebox.action.OPEN_PLAYER"
