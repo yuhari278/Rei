@@ -26,6 +26,9 @@ import kotlinx.serialization.json.JsonObject
 object BrowseParser {
     const val HOME = "FEmusic_home"
 
+    /** The signed-in account's listening history, newest first. */
+    const val HISTORY = "FEmusic_history"
+
     fun kindOf(browseId: String): CollectionKind? = when {
         browseId.startsWith("MPRE") -> CollectionKind.ALBUM
         browseId.startsWith("VL") -> CollectionKind.PLAYLIST
@@ -224,6 +227,14 @@ object BrowseParser {
             continuationIsCommand = command != null,
         )
     }
+
+    /** The songs of [HISTORY]: shelves by day ("Today", "Yesterday", …), newest first. */
+    fun history(response: JsonObject): List<Song> =
+        response.path("contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents")
+            .array()
+            .flatMap { it.path("musicShelfRenderer", "contents").array() }
+            .mapNotNull { (it.path("musicResponsiveListItemRenderer") as? JsonObject)?.let(SearchParser::songRow) }
+            .distinctBy { it.id }
 
     // ---- Albums and playlists ----
 

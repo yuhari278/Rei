@@ -1,5 +1,7 @@
 package app.tunebox.feature.home
 
+import kotlinx.coroutines.async
+import app.tunebox.core.model.Song
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tunebox.core.data.AccountRepository
@@ -77,6 +79,7 @@ class HomeViewModel(
 
     /** What this Home is saved as: one per region, signed in or not. */
     private var savedAs = "home"
+    private var isSignedIn = false
     private var loadJob: Job? = null
     private var moreJob: Job? = null
 
@@ -89,6 +92,7 @@ class HomeViewModel(
                 .distinctUntilChanged()
                 .collect { (region, isSignedIn) ->
                     savedAs = "home-${region ?: "auto"}-${if (isSignedIn) SIGNED_IN else "guest"}"
+                    this@HomeViewModel.isSignedIn = isSignedIn
                     // Signed out: your own Home isn't kept on the phone.
                     if (!isSignedIn) orNull { repository.forgetSaved(SIGNED_IN) }
                     load(refresh = false)
@@ -109,15 +113,17 @@ class HomeViewModel(
                 // Opening (not pulling to refresh): the last Home at once, while it loads.
                 if (!refresh) {
                     orNull { repository.savedHome(savedAs) }?.let { saved ->
-                        val shelves = saved.shelves.map { if (it.style == HomeShelf.Style.QUICK_PICKS) fullPages(it) else it }
+                        val shelves = saved.shelves.map { if (it.style == HomeShelf.Style.QUICK_PICKS) fullPages(it, lastFillers) else it }
                         _state.update { it.copy(shelves = topFirst(shelves), loading = false) }
                     }
                 }
                 // The first page is short (2–3 shelves), and Song mixes is often on the next:
                 // both come before showing, so Home opens in order and nothing moves after.
+                // Fetched alongside Home, for filling Quick picks' last page.
+                val history = async { fillers() }
                 val page = repository.homeStart(savedAs)
                 continuation = page.continuation
-                val shelves = page.shelves.map { if (it.style == HomeShelf.Style.QUICK_PICKS) fullPages(it) else it }
+                val shelves = page.shelves.map { if (it.style == HomeShelf.Style.QUICK_PICKS) fullPages(it, history.await()) else it }
                 _state.update { HomeUiState(shelves = topFirst(shelves), loading = false, loadCount = it.loadCount + 1) }
             } catch (e: CancellationException) {
                 throw e
@@ -159,15 +165,28 @@ class HomeViewModel(
         }
     }
 
+    /** The songs last used to fill Quick picks, for the saved Home shown while Home loads. */
+    private var lastFillers: List<Song> = emptyList()
+
+    /**
+     * Songs to fill Quick picks' last page with: your YouTube Music history when signed in
+     * (so plays on this phone as a guest, or someone else's, never show up in it), this
+     * phone's own history when not.
+     */
+    private suspend fun fillers(): List<Song> {
+        val songs = if (isSignedIn) orNull { repository.accountHistory() } else orNull { library.history.first() }
+        return songs.orEmpty().also { lastFillers = it }
+    }
+
     /**
      * Quick picks topped up to full pages of 9 (YouTube sends Tunebox 22 or so) with songs
      * you played lately that aren't in it yet.
      */
-    private suspend fun fullPages(shelf: HomeShelf): HomeShelf {
+    private fun fullPages(shelf: HomeShelf, history: List<Song>): HomeShelf {
         val missing = (QUICK_PICKS_PAGE - shelf.items.size % QUICK_PICKS_PAGE) % QUICK_PICKS_PAGE
         if (missing == 0) return shelf
         val have = shelf.items.mapNotNullTo(HashSet()) { (it as? HomeItem.SongItem)?.song?.id }
-        val extra = orNull { library.history.first() }.orEmpty()
+        val extra = history
             .filter { it.id !in have }
             .take(missing)
             .map { HomeItem.SongItem(it) }

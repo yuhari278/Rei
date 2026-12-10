@@ -88,6 +88,9 @@ class MusicRepository(
     /** Forget saved pages whose name contains [part] (a signed-out account's Home). */
     suspend fun forgetSaved(part: String) = saved.delete(part)
 
+    /** What the signed-in account played lately on YouTube Music, newest first. */
+    suspend fun accountHistory(): List<Song> = BrowseParser.history(innerTube.browse(BrowseParser.HISTORY))
+
     suspend fun homeMore(continuation: String): HomePage =
         BrowseParser.homeContinuation(innerTube.browseContinuation(continuation))
 
