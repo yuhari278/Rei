@@ -140,6 +140,9 @@ class PlayerConnection(private val context: Context) {
         player.addMediaItem(firstFromRadio ?: player.mediaItemCount, song.toMediaItem())
     }
 
+    /** The song playing now, with its details; null when nothing is, or it came from elsewhere. */
+    fun currentSong(): Song? = controller?.currentMediaItem?.toSong()
+
     /** Replace the songs after the current one with a radio of it. */
     fun startRadio() {
         controller?.sendCustomCommand(PlaybackService.START_RADIO, Bundle.EMPTY)
@@ -161,6 +164,11 @@ class PlayerConnection(private val context: Context) {
     /** Restarts the song if it's a few seconds in, else goes to the previous one. */
     fun previous() {
         controller?.seekToPrevious()
+    }
+
+    /** The previous song itself, however far into this one (a swipe on the mini player). */
+    fun previousSong() {
+        controller?.seekToPreviousMediaItem()
     }
 
     /** Jump to the song at [index] in the queue. */

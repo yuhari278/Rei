@@ -299,6 +299,10 @@ fun TuneboxApp(player: PlayerConnection) {
                             error = playerState.error,
                             onTogglePlay = player::togglePlayPause,
                             onOpen = { nowPlayingOpen = true },
+                            hasNext = playerState.hasNext,
+                            onNext = player::next,
+                            hasPrevious = playerState.hasPrevious,
+                            onPrevious = player::previousSong,
                             progress = {
                                 val duration = player.state.value.durationMs
                                 if (duration == null || duration <= 0) 0f

@@ -1,7 +1,11 @@
 package app.tunebox.core.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +94,9 @@ internal fun QuickPicksGrid(
 
 @Composable
 private fun Tile(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
+    // A song's menu opens on a long press.
+    val song = (item as? HomeItem.SongItem)?.song
+    var menuOpen by remember { mutableStateOf(false) }
     val (title, url) = when (item) {
         is HomeItem.SongItem -> item.song.title to item.song.thumbnailUrl
         is HomeItem.CollectionItem -> item.card.title to item.card.thumbnailUrl
@@ -100,8 +107,9 @@ private fun Tile(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
             .aspectRatio(1f)
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = if (song != null) ({ menuOpen = true }) else null),
     ) {
+        if (song != null) SongMenu(song, menuOpen, onDismiss = { menuOpen = false })
         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         // A dark fade at the bottom so the title reads on any cover.
         Box(
@@ -126,7 +134,14 @@ internal fun VideoCards(songs: List<Song>, onPlay: (songs: List<Song>, index: In
     val width = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
-            Column(Modifier.width(width).clip(RoundedCornerShape(10.dp)).clickable { onPlay(songs, index) }) {
+            var menuOpen by remember { mutableStateOf(false) }
+            SongMenu(song, menuOpen, onDismiss = { menuOpen = false })
+            Column(
+                Modifier
+                    .width(width)
+                    .clip(RoundedCornerShape(10.dp))
+                    .combinedClickable(onClick = { onPlay(songs, index) }, onLongClick = { menuOpen = true }),
+            ) {
                 AsyncImage(
                     model = song.thumbnailUrl,
                     contentDescription = null,
