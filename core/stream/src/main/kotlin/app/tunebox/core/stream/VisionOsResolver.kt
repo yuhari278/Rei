@@ -1,5 +1,6 @@
 package app.tunebox.core.stream
 
+import kotlinx.serialization.json.floatOrNull
 import app.tunebox.core.model.AudioQuality
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
@@ -39,6 +40,7 @@ class VisionOsResolver(
                     bitrate = (format["averageBitrate"] ?: format["bitrate"])?.jsonPrimitive?.intOrNull,
                     contentLength = format.string("contentLength")?.toLongOrNull(),
                     expiresAtMillis = expiryOf(url),
+                    loudnessDb = format["loudnessDb"]?.jsonPrimitive?.floatOrNull,
                 )
             }
             return null

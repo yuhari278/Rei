@@ -1,6 +1,12 @@
 package app.tunebox
 
 import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import okhttp3.OkHttpClient
 import app.tunebox.core.data.AccountRepository
 import app.tunebox.core.innertube.VisitorData
 import app.tunebox.core.player.NowPlaying
@@ -16,12 +22,22 @@ import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 
-class TuneboxApplication : Application() {
+class TuneboxApplication : Application(), SingletonImageLoader.Factory {
     private companion object {
         const val WIDGET_UPDATE_DELAY_MS = 300L
+        const val COVER_FADE_MS = 150
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Covers fade in rather than popping in, and load over the app's own HTTP client, so
+     * they share its connections to YouTube's image servers.
+     */
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { get<OkHttpClient>() })) }
+        .crossfade(COVER_FADE_MS)
+        .build()
 
     override fun onCreate() {
         super.onCreate()

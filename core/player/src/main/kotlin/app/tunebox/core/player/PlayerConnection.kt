@@ -54,7 +54,7 @@ data class PlayerState(
  * The UI's link to [PlaybackService], through a [MediaController]. Connect while the UI is
  * visible (onStart) and release when it isn't (onStop); playback carries on in the service.
  */
-class PlayerConnection(private val context: Context) {
+class PlayerConnection(private val context: Context, val sleepTimer: SleepTimer = SleepTimer()) {
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
@@ -140,6 +140,9 @@ class PlayerConnection(private val context: Context) {
         player.addMediaItem(firstFromRadio ?: player.mediaItemCount, song.toMediaItem())
     }
 
+    /** The song playing now, with its details; null when nothing is, or it came from elsewhere. */
+    fun currentSong(): Song? = controller?.currentMediaItem?.toSong()
+
     /** Replace the songs after the current one with a radio of it. */
     fun startRadio() {
         controller?.sendCustomCommand(PlaybackService.START_RADIO, Bundle.EMPTY)
@@ -161,6 +164,11 @@ class PlayerConnection(private val context: Context) {
     /** Restarts the song if it's a few seconds in, else goes to the previous one. */
     fun previous() {
         controller?.seekToPrevious()
+    }
+
+    /** The previous song itself, however far into this one (a swipe on the mini player). */
+    fun previousSong() {
+        controller?.seekToPreviousMediaItem()
     }
 
     /** Jump to the song at [index] in the queue. */
@@ -243,3 +251,6 @@ class PlayerConnection(private val context: Context) {
         }
     }
 }
+
+/** The intent action that opens the app on Now Playing: the notification and widgets send it. */
+const val ACTION_OPEN_PLAYER = "app.tunebox.action.OPEN_PLAYER"

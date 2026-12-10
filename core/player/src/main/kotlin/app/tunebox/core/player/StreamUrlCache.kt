@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  * and in the player must all come from the same file. A quality change applies to songs
  * not yet started ([setQuality]).
  */
-class StreamUrlCache(private val resolver: StreamResolver) {
+class StreamUrlCache(private val resolver: StreamResolver, private val loudness: LoudnessStore? = null) {
     private val cache = ConcurrentHashMap<String, ResolvedStream>()
     private val pins = ConcurrentHashMap<String, AudioQuality>()
 
@@ -84,6 +84,7 @@ class StreamUrlCache(private val resolver: StreamResolver) {
                 "$quality, ${stream.mimeType}, ${stream.bitrate?.div(1000)} kbps",
         )
         cache[key] = stream
+        stream.loudnessDb?.let { loudness?.put(videoId, it) }
         return stream
     }
 

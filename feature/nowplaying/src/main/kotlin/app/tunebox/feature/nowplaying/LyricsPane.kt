@@ -1,5 +1,6 @@
 package app.tunebox.feature.nowplaying
 
+import app.tunebox.core.ui.Motion
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
@@ -113,6 +114,8 @@ private fun Lines(lyrics: Lyrics, positionMs: Long, onSeek: (Long) -> Unit) {
     }
 
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val effects = remember { Motion.effects<Color>() }
+    val spatial = remember { Motion.spatial<Float>() }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -141,8 +144,8 @@ private fun Lines(lyrics: Lyrics, positionMs: Long, onSeek: (Long) -> Unit) {
                 index < current -> 0.3f
                 else -> 0.5f
             }
-            val color by animateColorAsState(onSurface.copy(alpha = alpha), label = "lyricColor")
-            val scale by animateFloatAsState(if (index == current) 1f else 0.94f, label = "lyricScale")
+            val color by animateColorAsState(onSurface.copy(alpha = alpha), effects, label = "lyricColor")
+            val scale by animateFloatAsState(if (index == current) 1f else 0.94f, spatial, label = "lyricScale")
             val start = line.startMs
             Text(
                 // A blank line is a pause between verses.

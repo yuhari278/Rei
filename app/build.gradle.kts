@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.baselineprofile)
 }
 
 android {
@@ -22,8 +23,11 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            // Turn on R8 (with keep rules for kotlinx.serialization) before the first release.
-            isMinifyEnabled = false
+            // R8: shrinks and optimizes the code (and drops unused resources). Rules for what
+            // it must keep are in proguard-rules.pro. Not signed yet: that needs your key.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // The debug app (same ID, key and data) built for speed: not debuggable, so the
         // phone compiles it ahead of time like a store app. For using the app day to day;
@@ -49,7 +53,36 @@ android {
     }
 }
 
+// A baseline profile: the code the phone compiles ahead of time at install, so startup
+// and first scrolls don't run interpreted. Made on a phone by :baselineprofile
+// (./gradlew :app:generateFastBaselineProfile) and checked in, so every build has it.
+baselineProfile {
+    mergeIntoMain = true
+    automaticGenerationDuringBuild = false
+}
+
+// The builds the profile is made with get their own app ID: the test run uninstalls them
+// afterwards, which must not take your own app (and its sign-in and downloads) with it.
+// Set on the variant, last: the plugin copies these build types from fast and release,
+// suffix included, after build types are configured.
+fun isProfiling(buildType: String?) =
+    buildType != null && (buildType.startsWith("nonMinified") || buildType.startsWith("benchmark"))
+
+android.buildTypes.configureEach {
+    // Installable on a phone like the debug app (release builds aren't signed yet).
+    if (isProfiling(name)) signingConfig = android.signingConfigs.getByName("debug")
+}
+
+androidComponents {
+    onVariants { variant ->
+        if (isProfiling(variant.buildType)) variant.applicationId.set("app.tunebox.debug.profile")
+    }
+}
+
 dependencies {
+    implementation(libs.androidx.profileinstaller)
+    implementation(libs.coil.network.okhttp)
+    baselineProfile(project(":baselineprofile"))
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
     implementation(project(":core:innertube"))

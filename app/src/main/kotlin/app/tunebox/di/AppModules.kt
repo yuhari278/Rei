@@ -1,9 +1,12 @@
 package app.tunebox.di
 
+import app.tunebox.core.player.SleepTimer
+import app.tunebox.core.player.LoudnessStore
 import app.tunebox.core.data.AccountRepository
 import app.tunebox.core.data.AccountStore
 import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.SearchHistory
+import app.tunebox.core.data.SavedResponses
 import app.tunebox.core.data.Settings
 import app.tunebox.core.data.deviceCountry
 import app.tunebox.core.data.LocalLibrary
@@ -66,19 +69,21 @@ private val networkModule = module {
 private val streamModule = module {
     single { YouTubePlayer(get(), get(), get<VisitorData>()::get) }
     // Progressive resolvers only for now; the HLS fallback needs an HLS media source.
+    single { LoudnessStore(androidContext()) }
     single {
         StreamUrlCache(
             StreamResolverChain(
                 listOf(VisionOsResolver(get()), NewPipeResolver(get())),
                 log = { Log.i("Tunebox", it) },
             ),
+            loudness = get(),
         )
     }
 }
 
 private val dataModule = module {
     single { LrcLibClient(get()) }
-    single { MusicRepository(get(), get()) }
+    single { MusicRepository(get(), get(), SavedResponses(java.io.File(androidContext().cacheDir, "saved"))) }
     single { Settings(androidContext()) }
     single { SearchHistory(androidContext()) }
     single { AccountStore(androidContext()) }
@@ -87,7 +92,8 @@ private val dataModule = module {
 }
 
 private val playerModule = module {
-    single { PlayerConnection(androidContext()) }
+    single { SleepTimer() }
+    single { PlayerConnection(androidContext(), get()) }
     single { Media3Database(androidContext()) }
     single { SongCache(androidContext(), get()) }
     single { NowPlaying() }

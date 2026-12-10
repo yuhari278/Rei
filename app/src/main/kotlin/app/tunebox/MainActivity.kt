@@ -1,5 +1,9 @@
 package app.tunebox
 
+import app.tunebox.core.player.ACTION_OPEN_PLAYER
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.MutableStateFlow
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -20,8 +24,13 @@ class MainActivity : ComponentActivity() {
     private val player: PlayerConnection by inject()
     private val settings: Settings by inject()
 
+    /** Counts requests to open Now Playing (the notification or a widget was tapped). */
+    private val openPlayerRequests = MutableStateFlow(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not again when the activity is recreated (rotation): the player's state was kept.
+        if (savedInstanceState == null) handle(intent)
         enableEdgeToEdge()
         setContent {
             val themeMode by settings.themeMode.collectAsStateWithLifecycle(ThemeMode.SYSTEM)
@@ -41,9 +50,19 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             TuneboxTheme(darkTheme = dark) {
-                TuneboxApp(player)
+                val openPlayer by openPlayerRequests.collectAsStateWithLifecycle()
+                TuneboxApp(player, openPlayerRequest = openPlayer)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (intent?.action == ACTION_OPEN_PLAYER) openPlayerRequests.update { it + 1 }
     }
 
     override fun onStart() {

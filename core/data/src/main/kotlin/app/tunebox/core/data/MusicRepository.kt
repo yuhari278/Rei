@@ -6,6 +6,8 @@ import app.tunebox.core.innertube.LyricsParser
 import app.tunebox.core.model.Lyrics
 import app.tunebox.core.model.LyricsRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.tunebox.core.innertube.InnerTubeClient
 import app.tunebox.core.innertube.SearchParser
 import app.tunebox.core.innertube.WatchParser
@@ -33,6 +35,7 @@ import app.tunebox.core.model.HomeShelf
 class MusicRepository(
     private val innerTube: InnerTubeClient,
     private val lrcLib: LrcLibClient,
+    private val saved: SavedResponses,
 ) {
     suspend fun searchSongs(query: String): List<Song> =
         SearchParser.songs(innerTube.search(query, params = SearchParser.SONGS_FILTER))
@@ -44,6 +47,49 @@ class MusicRepository(
     suspend fun grid(target: BrowseTarget): GridPage = BrowseParser.grid(innerTube.browse(target.browseId, target.params))
 
     suspend fun home(): HomePage = BrowseParser.home(innerTube.browse(BrowseParser.HOME))
+
+    /**
+     * Home's first two pages (the first alone is short: 2–3 shelves), saved as [savedAs]
+     * for [savedHome] to show next time.
+     */
+    suspend fun homeStart(savedAs: String): HomePage {
+        val first = innerTube.browse(BrowseParser.HOME)
+        val responses = mutableListOf(first)
+        var page = BrowseParser.home(first)
+        page.continuation?.let { token ->
+            try {
+                val second = innerTube.browseContinuation(token)
+                val more = BrowseParser.homeContinuation(second)
+                responses += second
+                page = HomePage(page.shelves + more.shelves, more.continuation)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // One page is still a Home.
+            }
+        }
+        try {
+            saved.save(savedAs, responses)
+        } catch (e: java.io.IOException) {
+            // Next time just starts without it.
+        }
+        return page
+    }
+
+    /** Home as [homeStart] last saved it as [savedAs], without its later pages (that link has expired). */
+    suspend fun savedHome(savedAs: String): HomePage? {
+        val responses = saved.load(savedAs) ?: return null
+        return withContext(Dispatchers.Default) {
+            val pages = listOf(BrowseParser.home(responses.first())) + responses.drop(1).map(BrowseParser::homeContinuation)
+            HomePage(pages.flatMap { it.shelves }, continuation = null)
+        }.takeIf { it.shelves.isNotEmpty() }
+    }
+
+    /** Forget saved pages whose name contains [part] (a signed-out account's Home). */
+    suspend fun forgetSaved(part: String) = saved.delete(part)
+
+    /** What the signed-in account played lately on YouTube Music, newest first. */
+    suspend fun accountHistory(): List<Song> = BrowseParser.history(innerTube.browse(BrowseParser.HISTORY))
 
     suspend fun homeMore(continuation: String): HomePage =
         BrowseParser.homeContinuation(innerTube.browseContinuation(continuation))

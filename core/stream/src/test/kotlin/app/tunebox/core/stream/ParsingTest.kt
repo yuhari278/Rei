@@ -62,4 +62,11 @@ class ParsingTest {
         val media = "#EXTM3U\n#EXTINF:7.0,\nhttps://s/0\n#EXTINF:5.0,\nhttps://s/1\n#EXT-X-ENDLIST\n"
         assertEquals(listOf("https://s/0", "https://s/1"), VisionOsHlsResolver.segmentUrls(media))
     }
+
+    @Test
+    fun readsLoudness() {
+        val loud = Json.parseToJsonElement("""{"itag":251,"mimeType":"audio/webm","url":"https://a/251","loudnessDb":6.39}""").jsonObject
+        assertEquals(6.39f, VisionOsResolver.pickAudio(listOf(loud))!!.loudnessDb!!, 0.001f)
+        assertNull(VisionOsResolver.pickAudio(listOf(format(251, "audio/webm", "https://a/251")))!!.loudnessDb)
+    }
 }

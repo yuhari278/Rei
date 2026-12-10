@@ -42,4 +42,5 @@ include(
     ":feature:nowplaying",
     ":feature:settings",
     ":tools:spike",
+    ":baselineprofile",
 )

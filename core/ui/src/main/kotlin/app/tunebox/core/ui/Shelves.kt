@@ -44,6 +44,20 @@ import app.tunebox.core.model.HomeShelf
 import app.tunebox.core.model.Song
 
 /**
+ * How [ShelfItems] lays [shelf] out, as a lazy list's content type: the list then reuses a
+ * shelf's layout only for another shelf laid out the same way.
+ */
+fun shelfContentType(shelf: HomeShelf): String {
+    val allSongs = shelf.items.all { it is HomeItem.SongItem }
+    return when {
+        shelf.style == HomeShelf.Style.QUICK_PICKS -> "quickPicks"
+        shelf.style == HomeShelf.Style.VIDEOS && allSongs -> "videos"
+        allSongs -> "songs"
+        else -> "cards"
+    }
+}
+
+/**
  * The items of a shelf (Home, artist pages): a swipeable grid when they're all songs,
  * otherwise a row of cards. [onHideCollection] adds "Don't show this…" on long-press.
  */
@@ -56,7 +70,7 @@ fun ShelfItems(
     onHideCollection: ((CollectionCard) -> Unit)? = null,
     style: HomeShelf.Style = HomeShelf.Style.NORMAL,
 ) {
-    val songs = items.filterIsInstance<HomeItem.SongItem>().map { it.song }
+    val songs = remember(items) { items.filterIsInstance<HomeItem.SongItem>().map { it.song } }
     if (style == HomeShelf.Style.QUICK_PICKS) {
         QuickPicksGrid(items, onPlay, onOpenCollection)
     } else if (style == HomeShelf.Style.VIDEOS && songs.size == items.size) {

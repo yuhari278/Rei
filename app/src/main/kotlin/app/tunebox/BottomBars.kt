@@ -1,6 +1,18 @@
 package app.tunebox
 
+import app.tunebox.core.ui.Motion
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -69,6 +81,10 @@ internal class NowPlayingBar(
     val error: String?,
     val onTogglePlay: () -> Unit,
     val onOpen: () -> Unit,
+    val hasNext: Boolean,
+    val onNext: () -> Unit,
+    val hasPrevious: Boolean,
+    val onPrevious: () -> Unit,
     /** How far into the song, 0 to 1; read on a timer, as the position isn't an event. */
     val progress: () -> Float,
 )
@@ -134,8 +150,55 @@ private fun SongBar(song: NowPlayingBar, modifier: Modifier, shape: androidx.com
         onClick = song.onOpen,
         shape = shape,
         color = color,
-        modifier = modifier,
+        modifier = modifier.swipeToSkip(song),
     )
+}
+
+/**
+ * Swipe the song left for the next one, right for the previous one, like a card: it
+ * follows the finger, and past [SKIP_SWIPE] (or flung) it skips; short of it, it springs
+ * back. Screen readers get the same as actions.
+ */
+@Composable
+private fun Modifier.swipeToSkip(song: NowPlayingBar): Modifier {
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val threshold = with(LocalDensity.current) { SKIP_SWIPE.toPx() }
+    val springBack = remember { Motion.spatial<Float>() }
+    val dragState = rememberDraggableState { delta ->
+        // Against the end of the queue it only gives a little.
+        val resisted = if ((delta < 0 && !song.hasNext) || (delta > 0 && !song.hasPrevious)) delta / 4 else delta
+        scope.launch { offset.snapTo(offset.value + resisted) }
+    }
+    return this
+        .semantics {
+            customActions = listOfNotNull(
+                if (song.hasPrevious) CustomAccessibilityAction("Previous song") { song.onPrevious(); true } else null,
+                if (song.hasNext) CustomAccessibilityAction("Next song") { song.onNext(); true } else null,
+            )
+        }
+        .graphicsLayer {
+            translationX = offset.value
+            alpha = 1f - (abs(offset.value) / (threshold * 4)).coerceAtMost(0.4f)
+        }
+        .draggable(
+            state = dragState,
+            orientation = Orientation.Horizontal,
+            onDragStopped = { velocity ->
+                val moved = offset.value
+                val skip = when {
+                    (moved < -threshold || velocity < -FLING_VELOCITY) && song.hasNext -> song.onNext
+                    (moved > threshold || velocity > FLING_VELOCITY) && song.hasPrevious -> song.onPrevious
+                    else -> null
+                }
+                if (skip != null) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    skip()
+                }
+                offset.animateTo(0f, springBack)
+            },
+        )
 }
 
 /**
@@ -234,6 +297,12 @@ private fun Bubble(song: NowPlayingBar) {
 }
 
 private val TAB_BAR_HEIGHT = 58.dp
+/** How far to swipe the mini player to skip a song. */
+private val SKIP_SWIPE = 96.dp
+
+/** A swipe this fast (px/s) skips even when short. */
+private const val FLING_VELOCITY = 1500f
+
 /** Space between the bars and the screen's sides. */
 private val SIDE_GAP = 12.dp
 private val BUBBLE_ARTWORK = 44.dp

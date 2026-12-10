@@ -116,11 +116,15 @@ private fun moreRoute(target: BrowseTarget, title: String) =
     if (target.browseId.startsWith("VL") || target.browseId.startsWith("MPRE")) collectionRoute(target.browseId) else gridRoute(target, title)
 
 @Composable
-fun TuneboxApp(player: PlayerConnection) {
+fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val playerState by player.state.collectAsStateWithLifecycle()
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
+    // The notification or a widget was tapped: show Now Playing over whatever page is open.
+    LaunchedEffect(openPlayerRequest) {
+        if (openPlayerRequest > 0) nowPlayingOpen = true
+    }
     // Lyrics stay open from song to song, and when the player is closed and opened again.
     var lyricsOpen by rememberSaveable { mutableStateOf(false) }
     // The tab the user is in, for pages that aren't tabs themselves.
@@ -299,6 +303,10 @@ fun TuneboxApp(player: PlayerConnection) {
                             error = playerState.error,
                             onTogglePlay = player::togglePlayPause,
                             onOpen = { nowPlayingOpen = true },
+                            hasNext = playerState.hasNext,
+                            onNext = player::next,
+                            hasPrevious = playerState.hasPrevious,
+                            onPrevious = player::previousSong,
                             progress = {
                                 val duration = player.state.value.durationMs
                                 if (duration == null || duration <= 0) 0f

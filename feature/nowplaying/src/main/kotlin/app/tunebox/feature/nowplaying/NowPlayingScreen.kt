@@ -1,5 +1,19 @@
 package app.tunebox.feature.nowplaying
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ButtonDefaults
+import app.tunebox.core.player.SleepTimer
+import android.os.SystemClock
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import app.tunebox.core.ui.LocalSongActions
+import app.tunebox.core.ui.LocalDownloadStates
+import app.tunebox.core.model.DownloadStatus
+import app.tunebox.core.ui.Motion
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -32,6 +46,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +100,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** The full-screen player: big artwork, a seek bar and the transport controls. */
+@OptIn(ExperimentalMaterial3Api::class) // the seek bar's own track
 @Composable
 fun NowPlayingScreen(
     player: PlayerConnection,
@@ -193,6 +215,7 @@ fun NowPlayingScreen(
                         )
                     }
                 }
+                if (songId != null) DownloadButton(songId, player)
                 if (loadLyrics != null) {
                     IconButton(onClick = { onLyricsOpenChange(!lyricsOpen) }) {
                         Icon(
@@ -260,6 +283,13 @@ fun NowPlayingScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+            // Thin while it plays; held or dragged, it thickens so you can see where you are.
+            val seekInteraction = remember { MutableInteractionSource() }
+            val seekPressed by seekInteraction.collectIsPressedAsState()
+            val seekHeld = dragging || seekPressed
+            val seekMotion = remember { Motion.fastSpatial<Dp>() }
+            val seekTrackHeight by animateDpAsState(if (seekHeld) 14.dp else 5.dp, seekMotion, label = "seekTrack")
+            val seekThumbHeight by animateDpAsState(if (seekHeld) 30.dp else 18.dp, seekMotion, label = "seekThumb")
             Slider(
                 value = fraction,
                 onValueChange = {
@@ -275,6 +305,22 @@ fun NowPlayingScreen(
                     dragging = false
                 },
                 enabled = duration != null,
+                interactionSource = seekInteraction,
+                thumb = {
+                    SliderDefaults.Thumb(
+                        interactionSource = seekInteraction,
+                        enabled = duration != null,
+                        thumbSize = DpSize(4.dp, seekThumbHeight),
+                    )
+                },
+                track = { sliderState ->
+                    SliderDefaults.Track(
+                        sliderState = sliderState,
+                        enabled = duration != null,
+                        modifier = Modifier.height(seekTrackHeight),
+                        drawStopIndicator = null,
+                    )
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -323,6 +369,7 @@ fun NowPlayingScreen(
                     onClick = player::cycleRepeat,
                 )
             }
+            SleepTimerButton(player.sleepTimer, Modifier.padding(top = 8.dp))
             Spacer(Modifier.weight(0.4f))
         }
     }
@@ -363,3 +410,121 @@ private fun rememberArtworkColor(url: String?): Color? {
     }
     return color
 }
+
+/**
+ * Download the song that's playing: a progress ring while it downloads, a tick once it's on
+ * the phone (tap it to remove the download, after asking). Nothing without download actions.
+ */
+@Composable
+private fun DownloadButton(songId: String, player: PlayerConnection) {
+    val actions = LocalSongActions.current ?: return
+    val status = LocalDownloadStates.current[songId]
+    val context = LocalContext.current
+    var confirmingRemove by remember(songId) { mutableStateOf(false) }
+    when (status?.state) {
+        DownloadStatus.State.DONE -> IconButton(onClick = { confirmingRemove = true }) {
+            Icon(
+                painterResource(R.drawable.ic_download_done),
+                contentDescription = "Remove download",
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        DownloadStatus.State.QUEUED, DownloadStatus.State.DOWNLOADING -> Box(
+            Modifier.size(48.dp).semantics { contentDescription = "Downloading" },
+            contentAlignment = Alignment.Center,
+        ) {
+            val percent = status.percent
+            if (percent != null && percent > 0f) {
+                CircularProgressIndicator(progress = { percent / 100f }, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+            } else {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+            }
+        }
+        else -> IconButton(onClick = {
+            val song = player.currentSong() ?: return@IconButton
+            actions.download(song)
+            Toast.makeText(context, "Downloading", Toast.LENGTH_SHORT).show()
+        }) {
+            Icon(painterResource(R.drawable.ic_download), contentDescription = "Download")
+        }
+    }
+    if (confirmingRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmingRemove = false },
+            title = { Text("Remove download?") },
+            text = { Text("It will play online again, which needs a connection.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingRemove = false
+                    player.currentSong()?.let(actions.removeDownload)
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingRemove = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** "Sleep timer", or how long until it stops, under the controls; opens the choices. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepTimerButton(timer: SleepTimer, modifier: Modifier = Modifier) {
+    val state by timer.state.collectAsStateWithLifecycle()
+    var choosing by remember { mutableStateOf(false) }
+    // A countdown, ticking each second while one is set.
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(state) {
+        while (state is SleepTimer.State.At) {
+            now = SystemClock.elapsedRealtime()
+            delay(1_000L - now % 1_000L)
+        }
+    }
+    val active = state != SleepTimer.State.Off
+    val label = when (val s = state) {
+        SleepTimer.State.Off -> "Sleep timer"
+        SleepTimer.State.EndOfSong -> "Stops after this song"
+        is SleepTimer.State.At -> "Stops in ${formatDuration(s.remainingMs(now))}"
+    }
+    TextButton(
+        onClick = { choosing = true },
+        modifier = modifier,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    ) {
+        Icon(painterResource(R.drawable.ic_bedtime), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label)
+    }
+    if (choosing) {
+        ModalBottomSheet(onDismissRequest = { choosing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.padding(bottom = 16.dp)) {
+                Text(
+                    "Stop playing",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                )
+                @Composable
+                fun choice(text: String, action: () -> Unit) = Text(
+                    text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            choosing = false
+                            action()
+                        }
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                )
+                SLEEP_MINUTES.forEach { minutes ->
+                    choice(if (minutes < 60) "In $minutes minutes" else "In ${minutes / 60} hour${if (minutes > 60) "s" else ""}") {
+                        timer.stopIn(minutes)
+                    }
+                }
+                choice("At the end of this song") { timer.stopAtEndOfSong() }
+                if (active) choice("Turn off timer") { timer.cancel() }
+            }
+        }
+    }
+}
+
+private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 120)
