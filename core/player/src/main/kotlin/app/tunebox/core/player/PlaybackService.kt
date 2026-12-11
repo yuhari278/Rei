@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -288,6 +289,8 @@ class PlaybackService : MediaLibraryService() {
         }
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .apply { openPlayerIntent()?.let(::setSessionActivity) }
+            // Covers as squares everywhere Android draws them, never squeezed.
+            .setBitmapLoader(CacheBitmapLoader(SquareBitmapLoader(this)))
             .build()
     }
 

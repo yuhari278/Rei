@@ -4,6 +4,8 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import okhttp3.OkHttpClient
@@ -30,7 +32,7 @@ class ArtworkProvider : ContentProvider(), KoinComponent {
         val parsed = Uri.parse(url)
         if (parsed.scheme != "https" || !isYouTubeImageHost(parsed.host)) throw FileNotFoundException(url)
         val dir = File(checkNotNull(context).cacheDir, "artwork").apply { mkdirs() }
-        val file = File(dir, sha1(url))
+        val file = File(dir, sha1("$SHAPE:$url"))
         if (!file.exists()) {
             download(url, file)
             trim(dir)
@@ -45,7 +47,19 @@ class ArtworkProvider : ContentProvider(), KoinComponent {
             if (!response.isSuccessful || body == null) throw FileNotFoundException("$url: HTTP ${response.code}")
             part.outputStream().use { body.byteStream().copyTo(it) }
         }
+        squareInPlace(part)
         if (!part.renameTo(file)) part.delete()
+    }
+
+    /**
+     * Car screens fit covers into square tiles by squeezing them, so wide video thumbnails
+     * are cropped to a centred square first. Left as it came if it can't be decoded.
+     */
+    private fun squareInPlace(file: File) {
+        val decoded = BitmapFactory.decodeFile(file.path) ?: return
+        val square = squareCover(decoded)
+        if (square === decoded) return
+        file.outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     }
 
     /** Keep the newest [MAX_FILES] images. */
@@ -67,6 +81,12 @@ class ArtworkProvider : ContentProvider(), KoinComponent {
 
     companion object {
         private const val PARAM_URL = "url"
+
+        /**
+         * How covers are cut, in their address and cache name: raise it when that changes, so
+         * car screens and the disk cache drop the covers cut the old way.
+         */
+        private const val SHAPE = "square-2"
         private const val MAX_FILES = 400
 
         fun authority(context: Context) = "${context.packageName}.artwork"
@@ -74,7 +94,7 @@ class ArtworkProvider : ContentProvider(), KoinComponent {
         fun uri(authority: String, imageUrl: String): Uri = Uri.Builder()
             .scheme("content")
             .authority(authority)
-            .appendPath("art")
+            .appendPath(SHAPE)
             .appendQueryParameter(PARAM_URL, imageUrl)
             .build()
 
