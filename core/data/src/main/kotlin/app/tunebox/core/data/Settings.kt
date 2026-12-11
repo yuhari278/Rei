@@ -1,5 +1,6 @@
 package app.tunebox.core.data
 
+import androidx.datastore.preferences.core.floatPreferencesKey
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -15,6 +16,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/**
+ * The equalizer: a level per band in millibels (100 mB = 1 dB), as many bands as the phone's
+ * equalizer has; empty means flat. [preset] names the phone preset the levels came from,
+ * null when you set them yourself. [bassBoost] is 0 (off) to 1000.
+ */
+data class EqualizerSettings(
+    val enabled: Boolean = false,
+    val preset: String? = null,
+    val bandLevels: List<Int> = emptyList(),
+    val bassBoost: Int = 0,
+)
 
 /**
  * The song cache. Played songs stay on disk, and the next [prebufferCount] songs in the
@@ -103,6 +116,31 @@ class Settings(context: Context) {
         store.edit { it[VOLUME_LEVELLING] = enabled }
     }
 
+    val equalizer: Flow<EqualizerSettings> = store.data.map { prefs ->
+        EqualizerSettings(
+            enabled = prefs[EQ_ENABLED] ?: false,
+            preset = prefs[EQ_PRESET],
+            bandLevels = prefs[EQ_BANDS]?.split(',')?.mapNotNull { it.toIntOrNull() }.orEmpty(),
+            bassBoost = prefs[EQ_BASS] ?: 0,
+        )
+    }
+
+    suspend fun setEqualizer(eq: EqualizerSettings) {
+        store.edit {
+            it[EQ_ENABLED] = eq.enabled
+            if (eq.preset == null) it.remove(EQ_PRESET) else it[EQ_PRESET] = eq.preset
+            it[EQ_BANDS] = eq.bandLevels.joinToString(",")
+            it[EQ_BASS] = eq.bassBoost
+        }
+    }
+
+    /** Playback speed, 1 = normal; kept from one session to the next. */
+    val playbackSpeed: Flow<Float> = store.data.map { it[PLAYBACK_SPEED] ?: 1f }
+
+    suspend fun setPlaybackSpeed(speed: Float) {
+        store.edit { it[PLAYBACK_SPEED] = speed }
+    }
+
     suspend fun setRegion(country: String?) {
         store.edit { if (country == null) it.remove(REGION) else it[REGION] = country }
     }
@@ -149,6 +187,11 @@ class Settings(context: Context) {
         val REGION = stringPreferencesKey("region")
         val AUTOPLAY = booleanPreferencesKey("autoplay")
         val VOLUME_LEVELLING = booleanPreferencesKey("volume_levelling")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_BANDS = stringPreferencesKey("eq_bands")
+        val EQ_BASS = intPreferencesKey("eq_bass_boost")
+        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val WIFI_QUALITY = stringPreferencesKey("audio_quality_wifi")
         val MOBILE_QUALITY = stringPreferencesKey("audio_quality_mobile")
         val HIDDEN_ON_HOME = stringSetPreferencesKey("hidden_on_home")

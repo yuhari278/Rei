@@ -1,6 +1,8 @@
 package app.tunebox
 
 import app.tunebox.core.ui.Motion
+import app.tunebox.core.ui.popOnChange
+import androidx.compose.animation.animateColorAsState
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.Orientation
@@ -56,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import app.tunebox.core.model.MiniPlayerStyle
 import app.tunebox.core.ui.Artwork
@@ -87,7 +90,20 @@ internal class NowPlayingBar(
     val onPrevious: () -> Unit,
     /** How far into the song, 0 to 1; read on a timer, as the position isn't an event. */
     val progress: () -> Float,
+    /** For the bar and its cover, which Now Playing's opening animation grows from. */
+    val placeModifier: Modifier = Modifier,
+    val artworkModifier: Modifier = Modifier,
+    /** A drag up the bar pulls Now Playing open with the finger (px, down positive), then settles (px/s). */
+    val onDrag: (Float) -> Unit = {},
+    val onDragEnd: (Float) -> Unit = {},
 )
+
+/** The mini player's corner radius in [style], then its cover's: Now Playing grows out of these. */
+internal fun sheetCorners(style: MiniPlayerStyle): Pair<Dp, Dp> = when (style) {
+    MiniPlayerStyle.PILLS -> 22.dp to 6.dp
+    MiniPlayerStyle.CARD -> 26.dp to 6.dp
+    MiniPlayerStyle.BUBBLE -> TAB_BAR_HEIGHT / 2 to BUBBLE_ARTWORK / 2
+}
 
 /**
  * The mini player and the tabs, floating over the page, in one of three [style]s. With
@@ -150,8 +166,16 @@ private fun SongBar(song: NowPlayingBar, modifier: Modifier, shape: androidx.com
         onClick = song.onOpen,
         shape = shape,
         color = color,
-        modifier = modifier.swipeToSkip(song),
+        artworkModifier = song.artworkModifier,
+        modifier = modifier.then(song.placeModifier).pullUpToOpen(song).swipeToSkip(song),
     )
+}
+
+/** Drag the bar up and Now Playing comes up with the finger. */
+@Composable
+private fun Modifier.pullUpToOpen(song: NowPlayingBar): Modifier {
+    val state = rememberDraggableState { song.onDrag(it) }
+    return draggable(state, Orientation.Vertical, onDragStopped = { song.onDragEnd(it) })
 }
 
 /**
@@ -222,7 +246,11 @@ private fun TabPill(tabs: List<TabItem>, modifier: Modifier) {
 
 @Composable
 private fun TabButton(tab: TabItem, modifier: Modifier) {
-    val color = MaterialTheme.colorScheme.onSurface.let { if (tab.selected) it else it.copy(alpha = 0.55f) }
+    val color by animateColorAsState(
+        MaterialTheme.colorScheme.onSurface.let { if (tab.selected) it else it.copy(alpha = 0.55f) },
+        Motion.effects(),
+        label = "tabColor",
+    )
     Column(
         modifier
             .fillMaxHeight()
@@ -231,7 +259,13 @@ private fun TabButton(tab: TabItem, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(painterResource(tab.icon), contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        Icon(
+            painterResource(tab.icon),
+            contentDescription = null,
+            tint = color,
+            // A small pop as a tab is chosen.
+            modifier = Modifier.size(20.dp).popOnChange(tab.selected) { it },
+        )
         Text(tab.label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
@@ -255,6 +289,8 @@ private fun Bubble(song: NowPlayingBar) {
     val ring = if (song.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Box(
         Modifier
+            .then(song.placeModifier)
+            .pullUpToOpen(song)
             .size(TAB_BAR_HEIGHT)
             .shadow(6.dp, CircleShape)
             .clip(CircleShape)
@@ -281,7 +317,7 @@ private fun Bubble(song: NowPlayingBar) {
                 gapSize = 0.dp,
             )
         }
-        Box(Modifier.size(BUBBLE_ARTWORK).clip(CircleShape), contentAlignment = Alignment.Center) {
+        Box(song.artworkModifier.size(BUBBLE_ARTWORK).clip(CircleShape), contentAlignment = Alignment.Center) {
             Artwork(url = song.artworkUrl, size = BUBBLE_ARTWORK)
             if (!song.isPlaying && !song.isLoading) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))

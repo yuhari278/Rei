@@ -1,5 +1,6 @@
 package app.tunebox.feature.library
 
+import app.tunebox.core.ui.SongListSkeleton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +133,7 @@ private fun AccountTab(
             )
             Button(onClick = viewModel::retry) { Text("Try again") }
         }
-        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        else -> SongListSkeleton(rows = 6)
     }
 }
 

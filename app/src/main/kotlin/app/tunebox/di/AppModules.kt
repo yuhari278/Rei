@@ -1,5 +1,7 @@
 package app.tunebox.di
 
+import org.koin.android.ext.koin.androidApplication
+import app.tunebox.feature.settings.EqualizerViewModel
 import app.tunebox.core.player.SleepTimer
 import app.tunebox.core.player.LoudnessStore
 import app.tunebox.core.data.AccountRepository
@@ -108,6 +110,7 @@ private val viewModelModule = module {
     viewModel { params -> GridViewModel(params.get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), deviceCountry(androidContext())) }
     viewModel { LoginViewModel(get()) }
+    viewModel { EqualizerViewModel(get(), androidApplication()) }
     viewModel { LibraryViewModel(get(), get(), get()) }
     viewModel { SongAccountViewModel(get(), get()) }
     viewModel { DownloadsViewModel(get(), get()) }

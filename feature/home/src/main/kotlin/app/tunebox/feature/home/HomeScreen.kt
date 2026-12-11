@@ -1,5 +1,6 @@
 package app.tunebox.feature.home
 
+import app.tunebox.core.ui.HomeSkeleton
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,9 +98,7 @@ fun HomeScreen(
                 }
             }
             when {
-                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+                state.loading -> HomeSkeleton()
                 state.shelves.isEmpty() -> Column(
                     Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,

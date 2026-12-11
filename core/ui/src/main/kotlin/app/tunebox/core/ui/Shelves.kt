@@ -1,5 +1,7 @@
 package app.tunebox.core.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -208,10 +210,17 @@ private fun Card(
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val touch = remember { MutableInteractionSource() }
     Column(
         Modifier
             .width(width)
-            .combinedClickable(onClick = onClick, onLongClick = if (menu != null) ({ menuOpen = true }) else null),
+            .pressScale(touch, 0.96f)
+            .combinedClickable(
+                interactionSource = touch,
+                indication = LocalIndication.current,
+                onClick = onClick,
+                onLongClick = if (menu != null) ({ menuOpen = true }) else null,
+            ),
     ) {
         Box {
             Artwork(url = thumbnailUrl, size = width)
@@ -224,8 +233,12 @@ private fun Card(
 /** A round photo with the name under it. */
 @Composable
 private fun ArtistCard(artist: Artist, onClick: () -> Unit, width: Dp = 150.dp) {
+    val touch = remember { MutableInteractionSource() }
     Column(
-        Modifier.width(width).combinedClickable(onClick = onClick),
+        Modifier
+            .width(width)
+            .pressScale(touch, 0.96f)
+            .combinedClickable(interactionSource = touch, indication = LocalIndication.current, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Artwork(url = artist.thumbnailUrl, size = width, modifier = Modifier.clip(CircleShape))

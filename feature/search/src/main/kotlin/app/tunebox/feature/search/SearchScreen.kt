@@ -1,5 +1,6 @@
 package app.tunebox.feature.search
 
+import app.tunebox.core.ui.SongListSkeleton
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.TextButton
@@ -139,9 +140,7 @@ fun SearchScreen(
         }
         when (val results = state.results) {
             SearchUiState.Results.Idle -> Unit
-            SearchUiState.Results.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            SearchUiState.Results.Loading -> SongListSkeleton(Modifier.padding(top = 8.dp))
             is SearchUiState.Results.Error ->
                 PlaceholderScreen(title = "Search failed", note = results.message)
             is SearchUiState.Results.Found ->
@@ -196,6 +195,7 @@ private fun StartPage(
                 actionIcon = R.drawable.ic_close,
                 actionLabel = "Remove \"$query\" from history",
                 onAction = { onRemove(query) },
+                modifier = Modifier.animateItem(),
             )
         }
         if (recommended.isNotEmpty()) {
@@ -269,9 +269,10 @@ private fun QueryRow(
     @DrawableRes actionIcon: Int,
     actionLabel: String,
     onAction: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(start = 16.dp, end = 4.dp),

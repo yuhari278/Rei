@@ -1,5 +1,6 @@
 package app.tunebox.core.player
 
+import androidx.media3.common.PlaybackParameters
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -83,6 +84,7 @@ class PlaybackService : MediaLibraryService() {
     private val loudness: LoudnessStore by inject()
     private var levelling = true
     private val sleepTimer: SleepTimer by inject()
+    private val effects by lazy { AudioEffects(this) }
     private var sleepJob: Job? = null
 
     /** 1, or less while the sleep timer fades the song out; applied on top of levelling. */
@@ -172,6 +174,16 @@ class PlaybackService : MediaLibraryService() {
                 if (error.isNetworkFailure()) resumeWhenOnline(player)
             }
 
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                effects.attach(audioSessionId)
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                // Set from Now Playing: keep it for next time.
+                val speed = playbackParameters.speed
+                scope.launch { if (settings.playbackSpeed.first() != speed) settings.setPlaybackSpeed(speed) }
+            }
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // The sleep timer's "end of this song" has paused it: that timer is done.
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepTimer.cancel()
@@ -228,6 +240,15 @@ class PlaybackService : MediaLibraryService() {
         })
         scope.launch {
             sleepTimer.state.collect { followSleepTimer(player, it) }
+        }
+        effects.attach(player.audioSessionId)
+        scope.launch {
+            settings.equalizer.collect { effects.apply(it) }
+        }
+        scope.launch {
+            // The speed you last chose, from the start.
+            val speed = settings.playbackSpeed.first()
+            if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
         }
         scope.launch {
             settings.volumeLevelling.collect {
@@ -517,6 +538,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        effects.release()
         loudness.onLearned = null
         // Nothing left to stop.
         sleepTimer.cancel()

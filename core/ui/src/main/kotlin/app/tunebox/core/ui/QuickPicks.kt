@@ -1,5 +1,8 @@
 package app.tunebox.core.ui
 
+import app.tunebox.core.innertube.resizedThumbnail
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,8 +53,8 @@ internal fun QuickPicksGrid(
     onPlay: (songs: List<Song>, index: Int) -> Unit,
     onOpenCollection: (CollectionCard) -> Unit,
 ) {
-    val songs = items.filterIsInstance<HomeItem.SongItem>().map { it.song }
-    val pages = items.chunked(PER_PAGE)
+    val songs = remember(items) { items.filterIsInstance<HomeItem.SongItem>().map { it.song } }
+    val pages = remember(items) { items.chunked(PER_PAGE) }
     val pager = rememberPagerState { pages.size }
     Column {
         HorizontalPager(
@@ -102,15 +105,28 @@ private fun Tile(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
         is HomeItem.CollectionItem -> item.card.title to item.card.thumbnailUrl
         is HomeItem.ArtistItem -> item.artist.name to item.artist.thumbnailUrl
     }
+    val touch = remember { MutableInteractionSource() }
     Box(
         modifier
             .aspectRatio(1f)
+            .pressScale(touch, 0.95f)
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .combinedClickable(onClick = onClick, onLongClick = if (song != null) ({ menuOpen = true }) else null),
+            .combinedClickable(
+                interactionSource = touch,
+                indication = LocalIndication.current,
+                onClick = onClick,
+                onLongClick = if (song != null) ({ menuOpen = true }) else null,
+            ),
     ) {
         if (song != null) SongMenu(song, menuOpen, onDismiss = { menuOpen = false })
-        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        // Asked for at the size it's shown, not the full size the cover comes in.
+        AsyncImage(
+            model = url?.let { resizedThumbnail(it, TILE_PX) },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
         // A dark fade at the bottom so the title reads on any cover.
         Box(
             Modifier
@@ -136,11 +152,18 @@ internal fun VideoCards(songs: List<Song>, onPlay: (songs: List<Song>, index: In
         itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
             var menuOpen by remember { mutableStateOf(false) }
             SongMenu(song, menuOpen, onDismiss = { menuOpen = false })
+            val touch = remember { MutableInteractionSource() }
             Column(
                 Modifier
                     .width(width)
+                    .pressScale(touch, 0.97f)
                     .clip(RoundedCornerShape(10.dp))
-                    .combinedClickable(onClick = { onPlay(songs, index) }, onLongClick = { menuOpen = true }),
+                    .combinedClickable(
+                        interactionSource = touch,
+                        indication = LocalIndication.current,
+                        onClick = { onPlay(songs, index) },
+                        onLongClick = { menuOpen = true },
+                    ),
             ) {
                 AsyncImage(
                     model = song.thumbnailUrl,
@@ -171,6 +194,8 @@ internal fun VideoCards(songs: List<Song>, onPlay: (songs: List<Song>, index: In
     }
 }
 
+/** A tile is about 105 dp wide; three pixels per dp covers the sharpest screens. */
+private const val TILE_PX = 320
 private const val COLUMNS = 3
 private const val PER_PAGE = 9
 private val GAP = 6.dp

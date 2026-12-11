@@ -1,5 +1,6 @@
 package app.tunebox.feature.artist
 
+import app.tunebox.core.ui.CardGridSkeleton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,9 +103,7 @@ fun GridScreen(
                 onOpenCollection = { onOpenCollection(it.browseId) },
                 onOpenArtist = { onOpenArtist(it.id) },
             )
-            state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            state.loading -> CardGridSkeleton()
             else -> Column(
                 Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
