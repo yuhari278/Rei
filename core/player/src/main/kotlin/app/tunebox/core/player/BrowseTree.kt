@@ -19,6 +19,7 @@ import app.tunebox.core.model.HomeItem
 import app.tunebox.core.model.HomePage
 import app.tunebox.core.model.HomeShelf
 import app.tunebox.core.model.Song
+import app.tunebox.core.model.quickPicksFirst
 import kotlinx.coroutines.flow.first
 import java.util.Collections
 
@@ -128,12 +129,10 @@ internal class BrowseTree(
             page = HomePage(page.shelves + more.shelves, more.continuation)
             pages++
         }
-        // Songs first: shelves with songs above album and playlist shelves, and in a mixed
-        // shelf its songs above its cards (sorting keeps YouTube's order otherwise).
-        val shelves = page.shelves.filter(::hasPlayable)
-            .map { shelf -> shelf.copy(items = fullRows(shelf.items.sortedBy { it !is HomeItem.SongItem })) }
-            .sortedBy { shelf -> shelf.items.none { it is HomeItem.SongItem } }
-        page = page.copy(shelves = shelves)
+        // In the same order as on the phone.
+        page = page.copy(
+            shelves = page.shelves.filter(::hasPlayable).map { it.copy(items = fullRows(it.items)) }.quickPicksFirst(),
+        )
         home = System.currentTimeMillis() to page
         return page
     }
@@ -144,8 +143,13 @@ internal class BrowseTree(
      */
     private fun fullRows(items: List<HomeItem>): List<HomeItem> {
         val songs = items.count { it is HomeItem.SongItem }
-        val keep = if (songs < GRID_COLUMNS) songs else songs - songs % GRID_COLUMNS
-        return items.take(keep) + items.drop(songs)
+        var extra = if (songs < GRID_COLUMNS) 0 else songs % GRID_COLUMNS
+        // Drop the shelf's last few songs, leaving everything else where it is.
+        val kept = ArrayList<HomeItem>(items.size)
+        for (item in items.asReversed()) {
+            if (item is HomeItem.SongItem && extra > 0) extra-- else kept += item
+        }
+        return kept.asReversed()
     }
 
     private fun hasPlayable(shelf: HomeShelf) = shelf.items.any { it !is HomeItem.ArtistItem }

@@ -11,6 +11,7 @@ import app.tunebox.core.data.MusicRepository
 import app.tunebox.core.data.Settings
 import app.tunebox.core.model.HomeItem
 import app.tunebox.core.model.HomeShelf
+import app.tunebox.core.model.quickPicksFirst
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,13 +158,7 @@ class HomeViewModel(
      * Quick picks first and Song mixes second, the rest in YouTube's order. Only the first
      * two pages: later ones go below what's showing, so nothing moves.
      */
-    private fun topFirst(shelves: List<HomeShelf>) = shelves.sortedBy { shelf ->
-        when {
-            shelf.style == HomeShelf.Style.QUICK_PICKS -> 0
-            shelf.title.trim().equals(SONG_MIXES, ignoreCase = true) -> 1
-            else -> 2
-        }
-    }
+    private fun topFirst(shelves: List<HomeShelf>) = shelves.quickPicksFirst()
 
     /** The songs last used to fill Quick picks, for the saved Home shown while Home loads. */
     private var lastFillers: List<Song> = emptyList()
@@ -206,7 +201,6 @@ class HomeViewModel(
     }
 
     private companion object {
-        const val SONG_MIXES = "Song mixes"
         const val QUICK_PICKS_PAGE = 9
 
         /** In the saved Home's name when signed in. */

@@ -138,6 +138,20 @@ data class GridPage(val title: String, val items: List<HomeItem>)
 
 data class HomePage(val shelves: List<HomeShelf>, val continuation: String?)
 
+/**
+ * Home's shelves as Tunebox shows them, on the phone and in the car: Quick picks first and
+ * Song mixes second, the rest in YouTube's order.
+ */
+fun List<HomeShelf>.quickPicksFirst(): List<HomeShelf> = sortedBy { shelf ->
+    when {
+        shelf.style == HomeShelf.Style.QUICK_PICKS -> 0
+        shelf.title.trim().equals(SONG_MIXES, ignoreCase = true) -> 1
+        else -> 2
+    }
+}
+
+private const val SONG_MIXES = "Song mixes"
+
 /** Albums or playlists saved in the signed-in account's library. */
 data class LibraryPage(
     val cards: List<CollectionCard>,
