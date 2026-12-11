@@ -48,6 +48,8 @@ data class PlayerState(
     /** Waiting for the stream (resolving or buffering). */
     val isLoading: Boolean = false,
     val error: String? = null,
+    /** Playback speed, 1 = normal. */
+    val speed: Float = 1f,
 )
 
 /**
@@ -143,6 +145,11 @@ class PlayerConnection(private val context: Context, val sleepTimer: SleepTimer 
     /** The song playing now, with its details; null when nothing is, or it came from elsewhere. */
     fun currentSong(): Song? = controller?.currentMediaItem?.toSong()
 
+    /** Play at [speed] (1 = normal); the service remembers it. */
+    fun setSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(speed)
+    }
+
     /** Replace the songs after the current one with a radio of it. */
     fun startRadio() {
         controller?.sendCustomCommand(PlaybackService.START_RADIO, Bundle.EMPTY)
@@ -228,6 +235,7 @@ class PlayerConnection(private val context: Context, val sleepTimer: SleepTimer 
             },
             isPlaying = player.isPlaying,
             isLoading = player.playbackState == Player.STATE_BUFFERING,
+            speed = player.playbackParameters.speed,
             error = player.playerError?.let { error ->
                 // The service retries these by itself once the phone is back online.
                 if (error.isNetworkFailure()) "no connection, retrying when back online"

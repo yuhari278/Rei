@@ -154,5 +154,8 @@ object SearchParser {
 
 /** A googleusercontent thumbnail at [size] px square (they come as =w60-h60 or =w120-h120). */
 fun resizedThumbnail(url: String, size: Int): String =
-    url.replace(Regex("=w\\d+-h\\d+"), "=w$size-h$size")
+    url.replace(THUMBNAIL_SIZE, "=w$size-h$size")
+
+/** Built once: covers are resized on every row drawn. */
+private val THUMBNAIL_SIZE = Regex("=w\\d+-h\\d+")
 

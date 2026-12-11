@@ -14,6 +14,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,8 @@ fun MiniPlayer(
     /** The bar's shape and color; by default a plain full-width bar. */
     shape: Shape = RectangleShape,
     color: Color = Color.Unspecified,
+    /** For the cover, which Now Playing's opening animation flies from. */
+    artworkModifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
@@ -66,7 +70,7 @@ fun MiniPlayer(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(url = artworkUrl, size = 44.dp)
+            Artwork(url = artworkUrl, size = 44.dp, modifier = artworkModifier)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val line = error?.let { "Can't play: $it" } ?: artist
@@ -82,11 +86,11 @@ fun MiniPlayer(
             }
             if (isLoading) {
                 CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
-            } else IconButton(onClick = onTogglePlay) {
-                Icon(
-                    painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                )
+            } else {
+                val touch = remember { MutableInteractionSource() }
+                IconButton(onClick = onTogglePlay, modifier = Modifier.pressScale(touch, 0.8f), interactionSource = touch) {
+                    PlayPauseIcon(isPlaying)
+                }
             }
         }
     }

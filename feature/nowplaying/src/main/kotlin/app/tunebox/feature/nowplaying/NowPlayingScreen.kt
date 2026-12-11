@@ -14,6 +14,11 @@ import app.tunebox.core.ui.LocalSongActions
 import app.tunebox.core.ui.LocalDownloadStates
 import app.tunebox.core.model.DownloadStatus
 import app.tunebox.core.ui.Motion
+import app.tunebox.core.ui.PlayPauseIcon
+import app.tunebox.core.ui.rememberBigCover
+import app.tunebox.core.ui.popOnChange
+import app.tunebox.core.ui.pressScale
+import androidx.compose.runtime.MutableLongState
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -58,6 +63,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -115,9 +124,25 @@ fun NowPlayingScreen(
     /** Lyrics in place of the artwork; kept by the caller so they stay open next time. */
     lyricsOpen: Boolean = false,
     onLyricsOpenChange: (Boolean) -> Unit = {},
+    /**
+     * For the big artwork: the player's opening animation measures it, and hides it while a
+     * copy flies between it and the mini player.
+     */
+    artworkModifier: Modifier = Modifier,
+    /**
+     * On screen. While it isn't, nothing ticks and no lyrics are looked up. Read here, so
+     * the screen opening or closing doesn't redraw whoever shows it.
+     */
+    isActive: () -> Boolean = { true },
 ) {
+    // Watched inside effects only: opening or closing mustn't rebuild the screen mid-animation.
+    val activeNow by rememberUpdatedState(isActive)
     val state by player.state.collectAsStateWithLifecycle()
     var queueOpen by remember { mutableStateOf(false) }
+    // Closing the player closes the queue too, so it doesn't catch Back while out of sight.
+    LaunchedEffect(Unit) {
+        snapshotFlow { activeNow() }.collect { if (!it) queueOpen = false }
+    }
     val songId = state.queue.getOrNull(state.currentIndex)?.songId
     var lyrics by remember(songId) { mutableStateOf<LyricsState>(LyricsState.Loading) }
     var lyricsTries by remember(songId) { mutableIntStateOf(0) }
@@ -125,6 +150,7 @@ fun NowPlayingScreen(
     val lengthKnown = state.durationMs != null || state.error != null
     LaunchedEffect(lyricsOpen, songId, lengthKnown, lyricsTries) {
         val load = loadLyrics ?: return@LaunchedEffect
+        snapshotFlow { activeNow() }.first { it }
         if (!lyricsOpen || songId == null || !lengthKnown || lyrics !in listOf(LyricsState.Loading, LyricsState.Failed)) return@LaunchedEffect
         lyrics = LyricsState.Loading
         lyrics = try {
@@ -137,14 +163,6 @@ fun NowPlayingScreen(
         }
     }
 
-    // Swipe down to close: the screen follows the finger, then closes or springs back.
-    val scope = rememberCoroutineScope()
-    val dragOffset = remember { Animatable(0f) }
-    var screenHeight by remember { mutableIntStateOf(1) }
-    val dragState = rememberDraggableState { delta ->
-        scope.launch { dragOffset.snapTo((dragOffset.value + delta).coerceAtLeast(0f)) }
-    }
-
     // The background takes the artwork's main color, fading into the theme's surface.
     val surface = MaterialTheme.colorScheme.surface
     val artworkColor = rememberArtworkColor(state.artworkUrl)
@@ -153,45 +171,21 @@ fun NowPlayingScreen(
         label = "artworkTint",
     )
 
-    // The position isn't an event, so read it on a timer while this screen is up.
-    var positionMs by remember { mutableLongStateOf(0L) }
+    // The position isn't an event, so read it on a timer while this screen is up. Only the
+    // seek bar and lyrics read it, so only they redraw as it ticks, not the whole screen.
+    val position = remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.isPlaying, state.title) {
-        while (true) {
-            positionMs = player.positionMs()
-            if (!state.isPlaying) break
-            delay(250)
+        snapshotFlow { activeNow() }.collectLatest { active ->
+            while (active) {
+                position.longValue = player.positionMs()
+                if (!state.isPlaying) break
+                delay(250)
+            }
         }
-    }
-    // While dragging, the slider shows the finger, not the player.
-    var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-    val duration = state.durationMs
-    val fraction = when {
-        dragging -> dragFraction
-        duration != null -> (positionMs.toFloat() / duration).coerceIn(0f, 1f)
-        else -> 0f
     }
 
     Box(modifier.fillMaxSize()) {
-    Surface(
-        Modifier
-            .fillMaxSize()
-            .onSizeChanged { screenHeight = it.height }
-            .graphicsLayer { translationY = dragOffset.value }
-            .draggable(
-                state = dragState,
-                orientation = Orientation.Vertical,
-                onDragStopped = { velocity ->
-                    if (dragOffset.value > screenHeight * 0.25f || velocity > 2000f) {
-                        onCollapse()
-                        dragOffset.snapTo(0f)
-                    } else {
-                        dragOffset.animateTo(0f)
-                    }
-                },
-            ),
-        color = surface,
-    ) {
+    Surface(Modifier.fillMaxSize(), color = surface) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -212,6 +206,8 @@ fun NowPlayingScreen(
                         Icon(
                             painterResource(if (liked) R.drawable.ic_thumb_up else R.drawable.ic_thumb_up_outline),
                             contentDescription = if (liked) "Remove like" else "Like",
+                            tint = if (liked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            modifier = Modifier.popOnChange(liked) { it },
                         )
                     }
                 }
@@ -239,10 +235,10 @@ fun NowPlayingScreen(
             if (lyricsOpen) {
                 LyricsPane(
                     state = lyrics,
-                    positionMs = positionMs,
+                    positionMs = { position.longValue },
                     onSeek = { ms ->
                         player.seekTo(ms)
-                        positionMs = ms
+                        position.longValue = ms
                     },
                     onRetry = { lyricsTries++ },
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp),
@@ -250,13 +246,13 @@ fun NowPlayingScreen(
             } else {
                 Spacer(Modifier.weight(0.5f))
                 AsyncImage(
-                    model = state.artworkUrl?.let { resizedThumbnail(it, 720) },
+                    model = rememberBigCover(state.artworkUrl),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
+                    modifier = artworkModifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(ARTWORK_CORNER))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 Spacer(Modifier.weight(0.5f))
@@ -283,52 +279,7 @@ fun NowPlayingScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            // Thin while it plays; held or dragged, it thickens so you can see where you are.
-            val seekInteraction = remember { MutableInteractionSource() }
-            val seekPressed by seekInteraction.collectIsPressedAsState()
-            val seekHeld = dragging || seekPressed
-            val seekMotion = remember { Motion.fastSpatial<Dp>() }
-            val seekTrackHeight by animateDpAsState(if (seekHeld) 14.dp else 5.dp, seekMotion, label = "seekTrack")
-            val seekThumbHeight by animateDpAsState(if (seekHeld) 30.dp else 18.dp, seekMotion, label = "seekThumb")
-            Slider(
-                value = fraction,
-                onValueChange = {
-                    dragging = true
-                    dragFraction = it
-                },
-                onValueChangeFinished = {
-                    if (duration != null) {
-                        val target = (dragFraction * duration).toLong()
-                        player.seekTo(target)
-                        positionMs = target
-                    }
-                    dragging = false
-                },
-                enabled = duration != null,
-                interactionSource = seekInteraction,
-                thumb = {
-                    SliderDefaults.Thumb(
-                        interactionSource = seekInteraction,
-                        enabled = duration != null,
-                        thumbSize = DpSize(4.dp, seekThumbHeight),
-                    )
-                },
-                track = { sliderState ->
-                    SliderDefaults.Track(
-                        sliderState = sliderState,
-                        enabled = duration != null,
-                        modifier = Modifier.height(seekTrackHeight),
-                        drawStopIndicator = null,
-                    )
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val shownMs = if (dragging && duration != null) (dragFraction * duration).toLong() else positionMs
-                Text(formatDuration(shownMs), style = MaterialTheme.typography.labelMedium)
-                Text(duration?.let(::formatDuration) ?: "--:--", style = MaterialTheme.typography.labelMedium)
-            }
-
+            SeekBar(position, state.durationMs, onSeek = player::seekTo)
             Spacer(Modifier.height(16.dp))
             Row(
                 Modifier.fillMaxWidth(),
@@ -341,21 +292,36 @@ fun NowPlayingScreen(
                     active = state.shuffle,
                     onClick = player::toggleShuffle,
                 )
-                IconButton(onClick = player::previous, modifier = Modifier.size(56.dp)) {
+                val previousTouch = remember { MutableInteractionSource() }
+                IconButton(
+                    onClick = player::previous,
+                    modifier = Modifier.size(56.dp).pressScale(previousTouch, 0.8f),
+                    interactionSource = previousTouch,
+                ) {
                     Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous", Modifier.size(36.dp))
                 }
-                FilledIconButton(onClick = player::togglePlayPause, modifier = Modifier.size(72.dp)) {
+                val playTouch = remember { MutableInteractionSource() }
+                // Square-ish while playing, round while paused: the button itself says which.
+                val playCorner by animateDpAsState(if (state.isPlaying) 22.dp else 36.dp, Motion.fastSpatial(), label = "playCorner")
+                FilledIconButton(
+                    onClick = player::togglePlayPause,
+                    modifier = Modifier.size(72.dp).pressScale(playTouch, 0.88f),
+                    shape = RoundedCornerShape(playCorner),
+                    interactionSource = playTouch,
+                ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
                     } else {
-                        Icon(
-                            painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                            contentDescription = if (state.isPlaying) "Pause" else "Play",
-                            Modifier.size(40.dp),
-                        )
+                        PlayPauseIcon(state.isPlaying, Modifier.size(40.dp))
                     }
                 }
-                IconButton(onClick = player::next, enabled = state.hasNext, modifier = Modifier.size(56.dp)) {
+                val nextTouch = remember { MutableInteractionSource() }
+                IconButton(
+                    onClick = player::next,
+                    enabled = state.hasNext,
+                    modifier = Modifier.size(56.dp).pressScale(nextTouch, 0.8f),
+                    interactionSource = nextTouch,
+                ) {
                     Icon(painterResource(R.drawable.ic_skip_next), contentDescription = "Next", Modifier.size(36.dp))
                 }
                 ToggleButton(
@@ -369,7 +335,10 @@ fun NowPlayingScreen(
                     onClick = player::cycleRepeat,
                 )
             }
-            SleepTimerButton(player.sleepTimer, Modifier.padding(top = 8.dp))
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SleepTimerButton(player.sleepTimer)
+                SpeedButton(state.speed, player::setSpeed)
+            }
             Spacer(Modifier.weight(0.4f))
         }
     }
@@ -381,9 +350,73 @@ fun NowPlayingScreen(
     }
 }
 
+/**
+ * The seek bar and the times under it. It reads [position] itself, so its ticking redraws
+ * just this, not the rest of the player.
+ */
+@OptIn(ExperimentalMaterial3Api::class) // the seek bar's own track
+@Composable
+private fun SeekBar(position: MutableLongState, duration: Long?, onSeek: (Long) -> Unit) {
+    // While dragging, the slider shows the finger, not the player.
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    val positionMs = position.longValue
+    val fraction = when {
+        dragging -> dragFraction
+        duration != null -> (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    // Thin while it plays; held or dragged, it thickens so you can see where you are.
+    val seekInteraction = remember { MutableInteractionSource() }
+    val seekPressed by seekInteraction.collectIsPressedAsState()
+    val seekHeld = dragging || seekPressed
+    val seekMotion = remember { Motion.fastSpatial<Dp>() }
+    val seekTrackHeight by animateDpAsState(if (seekHeld) 14.dp else 5.dp, seekMotion, label = "seekTrack")
+    val seekThumbHeight by animateDpAsState(if (seekHeld) 30.dp else 18.dp, seekMotion, label = "seekThumb")
+    Slider(
+        value = fraction,
+        onValueChange = {
+            dragging = true
+            dragFraction = it
+        },
+        onValueChangeFinished = {
+            if (duration != null) {
+                val target = (dragFraction * duration).toLong()
+                onSeek(target)
+                position.longValue = target
+            }
+            dragging = false
+        },
+        enabled = duration != null,
+        interactionSource = seekInteraction,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = seekInteraction,
+                enabled = duration != null,
+                thumbSize = DpSize(4.dp, seekThumbHeight),
+            )
+        },
+        track = { sliderState ->
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                enabled = duration != null,
+                modifier = Modifier.height(seekTrackHeight),
+                drawStopIndicator = null,
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        val shownMs = if (dragging && duration != null) (dragFraction * duration).toLong() else positionMs
+        Text(formatDuration(shownMs), style = MaterialTheme.typography.labelMedium)
+        Text(duration?.let(::formatDuration) ?: "--:--", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
 @Composable
 private fun ToggleButton(icon: Int, description: String, active: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+    val touch = remember { MutableInteractionSource() }
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).pressScale(touch, 0.8f), interactionSource = touch) {
         Icon(
             painterResource(icon),
             contentDescription = description,
@@ -528,3 +561,60 @@ private fun SleepTimerButton(timer: SleepTimer, modifier: Modifier = Modifier) {
 }
 
 private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 120)
+
+/** The playback speed ("1×"), under the controls; opens the speeds to pick from. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedButton(speed: Float, onSpeed: (Float) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    val changed = speed != 1f
+    TextButton(
+        onClick = { choosing = true },
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = if (changed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        modifier = Modifier.semantics { contentDescription = "Playback speed ${speedLabel(speed)}" },
+    ) {
+        Text(speedLabel(speed))
+    }
+    if (choosing) {
+        ModalBottomSheet(onDismissRequest = { choosing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.padding(bottom = 16.dp)) {
+                Text(
+                    "Playback speed",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                )
+                SPEEDS.forEach { option ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                choosing = false
+                                onSpeed(option)
+                            }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (option == 1f) "Normal" else speedLabel(option),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (option == speed) {
+                            Icon(painterResource(R.drawable.ic_check), contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "1×", "1.25×", "0.5×". */
+private fun speedLabel(speed: Float): String = "${speed.toBigDecimal().stripTrailingZeros().toPlainString()}×"
+
+private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+/** The big artwork's corners; the opening animation rounds its flying copy to match. */
+val ARTWORK_CORNER = 12.dp

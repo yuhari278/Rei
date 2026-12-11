@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,8 @@ sealed interface LyricsState {
 @Composable
 internal fun LyricsPane(
     state: LyricsState,
-    positionMs: Long,
+    /** Read as it ticks; only the line being sung depends on it. */
+    positionMs: () -> Long,
     onSeek: (Long) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
@@ -86,11 +88,14 @@ private fun Message(text: String) {
 }
 
 @Composable
-private fun Lines(lyrics: Lyrics, positionMs: Long, onSeek: (Long) -> Unit) {
+private fun Lines(lyrics: Lyrics, positionMs: () -> Long, onSeek: (Long) -> Unit) {
     val synced = lyrics.synced
     val lines = lyrics.lines
     // The line being sung: the last one that has started. -1 before the first.
-    val current = if (!synced) -1 else lines.indexOfLast { (it.startMs ?: Long.MAX_VALUE) <= positionMs + LEAD_MS }
+    // Derived, so the lines redraw when it moves to the next line, not on every tick.
+    val current by remember(lines, synced) {
+        derivedStateOf { if (!synced) -1 else lines.indexOfLast { (it.startMs ?: Long.MAX_VALUE) <= positionMs() + LEAD_MS } }
+    }
     val listState = rememberLazyListState()
 
     // A hand scroll pauses the following; our own scrolls don't count.

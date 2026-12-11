@@ -1,5 +1,6 @@
 package app.tunebox
 
+import app.tunebox.feature.settings.EqualizerScreen
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -29,12 +30,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
-import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import app.tunebox.feature.nowplaying.ARTWORK_CORNER
+import app.tunebox.core.innertube.resizedThumbnail
+import app.tunebox.core.ui.BIG_COVER_PX
+import coil3.imageLoader
+import coil3.request.ImageRequest
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -45,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,6 +109,7 @@ private enum class Tab(val route: String, val label: String, @DrawableRes val ic
 private const val SETTINGS_ROUTE = "settings"
 private const val COLLECTION_ROUTE = "collection/{browseId}"
 private const val LOGIN_ROUTE = "login"
+private const val EQUALIZER_ROUTE = "equalizer"
 
 private fun collectionRoute(browseId: String) = "collection/${Uri.encode(browseId)}"
 
@@ -120,10 +133,20 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val playerState by player.state.collectAsStateWithLifecycle()
-    var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
+    val sheet = rememberPlayerSheet()
     // The notification or a widget was tapped: show Now Playing over whatever page is open.
     LaunchedEffect(openPlayerRequest) {
-        if (openPlayerRequest > 0) nowPlayingOpen = true
+        if (openPlayerRequest > 0) sheet.open()
+    }
+    // Fetch the song's big cover as it starts, so Now Playing opens with it sharp.
+    val coverContext = LocalContext.current
+    LaunchedEffect(playerState.artworkUrl) {
+        val url = playerState.artworkUrl ?: return@LaunchedEffect
+        coverContext.imageLoader.enqueue(ImageRequest.Builder(coverContext).data(resizedThumbnail(url, BIG_COVER_PX)).build())
+    }
+    // Nothing to play any more: nothing to show.
+    LaunchedEffect(playerState.hasMedia) {
+        if (!playerState.hasMedia) sheet.snapClosed()
     }
     // Lyrics stay open from song to song, and when the player is closed and opened again.
     var lyricsOpen by rememberSaveable { mutableStateOf(false) }
@@ -132,7 +155,6 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
     LaunchedEffect(backStack?.destination?.route) {
         Tab.entries.firstOrNull { it.route == backStack?.destination?.route }?.let { lastTab = it }
     }
-    val showNowPlaying = nowPlayingOpen && playerState.hasMedia
     val account: SongAccountViewModel = koinViewModel()
     val signedIn by account.signedIn.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -163,14 +185,17 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
     }
     // Whether the song playing is liked, looked up while Now playing is open.
     val currentSongId = playerState.queue.getOrNull(playerState.currentIndex)?.songId
-    LaunchedEffect(showNowPlaying, currentSongId, signedIn) {
-        if (showNowPlaying && signedIn && currentSongId != null) account.loadLike(currentSongId)
+    // Watched rather than read, so opening the player doesn't redraw the whole app.
+    LaunchedEffect(currentSongId, signedIn) {
+        snapshotFlow { sheet.isOpen }.collect { open ->
+            if (open && signedIn && currentSongId != null) account.loadLike(currentSongId)
+        }
     }
     val like by account.like.collectAsStateWithLifecycle()
 
     CompositionLocalProvider(LocalSongActions provides songActions, LocalDownloadStates provides downloadStates) {
         Box {
-            Scaffold { padding ->
+            Scaffold(Modifier.hiddenUnderSheet(sheet)) { padding ->
                 // Google's sign-in page gets the whole screen: tapping away mid-sign-in would abandon it.
                 val showBars = backStack?.destination?.route != LOGIN_ROUTE
                 // The mini player and tab bar float over the pages, which scroll on behind them;
@@ -182,6 +207,10 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
                         NavHost(
                             navController = navController,
                             startDestination = Tab.Home.route,
+                            enterTransition = { pageEnter(initialState.destination.route, targetState.destination.route, pop = false) },
+                            exitTransition = { pageExit(initialState.destination.route, targetState.destination.route, pop = false) },
+                            popEnterTransition = { pageEnter(initialState.destination.route, targetState.destination.route, pop = true) },
+                            popExitTransition = { pageExit(initialState.destination.route, targetState.destination.route, pop = true) },
                             // Consumed, so a screen's imePadding() only adds what the keyboard covers beyond the bars.
                             modifier = Modifier
                                 .padding(if (showBars) PaddingValues(top = padding.calculateTopPadding()) else padding)
@@ -271,8 +300,10 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
                                 SettingsScreen(
                                     onBack = { navController.popBackStack() },
                                     onSignIn = { navController.navigate(LOGIN_ROUTE) },
+                                    onOpenEqualizer = { navController.navigate(EQUALIZER_ROUTE) },
                                 )
                             }
+                            composable(EQUALIZER_ROUTE) { EqualizerScreen(onBack = { navController.popBackStack() }) }
                             composable(LOGIN_ROUTE) { LoginScreen(onClose = { navController.popBackStack() }) }
                         }
                     }
@@ -302,7 +333,7 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
                             isLoading = playerState.isLoading,
                             error = playerState.error,
                             onTogglePlay = player::togglePlayPause,
-                            onOpen = { nowPlayingOpen = true },
+                            onOpen = { sheet.open() },
                             hasNext = playerState.hasNext,
                             onNext = player::next,
                             hasPrevious = playerState.hasPrevious,
@@ -312,7 +343,16 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
                                 if (duration == null || duration <= 0) 0f
                                 else (player.positionMs().toFloat() / duration).coerceIn(0f, 1f)
                             },
+                            placeModifier = Modifier.sheetOrigin(sheet),
+                            artworkModifier = Modifier.sheetOriginArt(sheet),
+                            onDrag = sheet::drag,
+                            onDragEnd = sheet::settle,
                         )
+                        val (barCorner, artCorner) = sheetCorners(miniPlayerStyle)
+                        LaunchedEffect(barCorner, artCorner, density) {
+                            sheet.originCorner = with(density) { barCorner.toPx() }
+                            sheet.originArtCorner = with(density) { artCorner.toPx() }
+                        }
                         BottomBars(
                             style = miniPlayerStyle,
                             tabs = tabs,
@@ -325,13 +365,18 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
                 }
             }
 
-            AnimatedVisibility(
-                visible = showNowPlaying,
-                enter = slideInVertically { it },
-                exit = slideOutVertically { it },
-            ) {
-                // Registered while the screen is up, so it's after (and wins over) the NavHost's.
-                BackHandler { nowPlayingOpen = false }
+            // Kept built while a song is loaded (just not laid out or drawn while closed), so
+            // opening it doesn't have to build the whole screen in the animation's first frame.
+            if (playerState.hasMedia) {
+                PlayerContainer(
+                    sheet,
+                    barColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    screenColor = MaterialTheme.colorScheme.surface,
+                ) {
+                // Registered after the NavHost's, so it wins while the player is open.
+                SheetBackHandler(sheet)
+                // Lyrics take the cover's place: no big cover to fly to.
+                LaunchedEffect(lyricsOpen) { if (lyricsOpen) sheet.targetArt = null }
                 NowPlayingScreen(
                     player = player,
                     liked = like?.takeIf { signedIn && it.videoId == currentSongId }?.liked,
@@ -339,12 +384,16 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
                     loadLyrics = repository::lyrics,
                     lyricsOpen = lyricsOpen,
                     onLyricsOpenChange = { lyricsOpen = it },
-                    onCollapse = { nowPlayingOpen = false },
+                    onCollapse = { sheet.close() },
                     onOpenArtist = { id ->
-                        nowPlayingOpen = false
+                        sheet.close()
                         navController.navigate(artistRoute(id))
                     },
+                    artworkModifier = remember(sheet) { Modifier.sheetTargetArt(sheet) },
+                    isActive = { sheet.isShown },
                 )
+                }
+                FlyingArtwork(sheet, playerState.artworkUrl, ARTWORK_CORNER)
             }
         }
     }
@@ -374,3 +423,34 @@ private fun rememberOnline(): State<Boolean> {
     }
     return online
 }
+
+private val TAB_ROUTES = Tab.entries.map { it.route }.toSet()
+
+/**
+ * How a page comes in. Between tabs: a quick fade through, as they're side by side rather
+ * than one inside another. Into a page (an album, Settings): it slides a little in from the
+ * side it's going (right going in, left coming back), fading as it comes. Going back follows
+ * the back gesture, so it can be peeked at and let go.
+ */
+private fun pageEnter(from: String?, to: String?, pop: Boolean): EnterTransition =
+    if (from in TAB_ROUTES && to in TAB_ROUTES) {
+        fadeIn(tween(TAB_FADE_IN_MS, delayMillis = TAB_FADE_OUT_MS)) + scaleIn(tween(TAB_FADE_IN_MS, delayMillis = TAB_FADE_OUT_MS), initialScale = 0.97f)
+    } else {
+        slideInHorizontally(tween(PAGE_MS, easing = EMPHASIZED)) { width -> (if (pop) -width else width) / PAGE_SHIFT } +
+            fadeIn(tween(PAGE_MS / 2, delayMillis = PAGE_MS / 6))
+    }
+
+private fun pageExit(from: String?, to: String?, pop: Boolean): ExitTransition =
+    if (from in TAB_ROUTES && to in TAB_ROUTES) {
+        fadeOut(tween(TAB_FADE_OUT_MS))
+    } else {
+        slideOutHorizontally(tween(PAGE_MS, easing = EMPHASIZED)) { width -> (if (pop) width else -width) / PAGE_SHIFT } +
+            fadeOut(tween(PAGE_MS / 3))
+    }
+
+private const val TAB_FADE_OUT_MS = 90
+private const val TAB_FADE_IN_MS = 210
+private const val PAGE_MS = 300
+/** A page slides a tenth of the screen, enough to say which way you went. */
+private const val PAGE_SHIFT = 10
+private val EMPHASIZED = CubicBezierEasing(0.2f, 0f, 0f, 1f)

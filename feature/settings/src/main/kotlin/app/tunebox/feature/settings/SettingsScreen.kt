@@ -101,6 +101,8 @@ class SettingsViewModel(
         viewModelScope.launch { settings.setAutoplay(enabled) }
     }
 
+    val equalizer = settings.equalizer.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val volumeLevelling = settings.volumeLevelling.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     fun setVolumeLevelling(enabled: Boolean) {
@@ -183,6 +185,7 @@ class SettingsViewModel(
 fun SettingsScreen(
     onBack: () -> Unit,
     onSignIn: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
@@ -258,6 +261,24 @@ fun SettingsScreen(
             checked = volumeLevelling,
             onCheckedChange = viewModel::setVolumeLevelling,
         )
+        val equalizer by viewModel.equalizer.collectAsStateWithLifecycle()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenEqualizer)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Text("Equalizer", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                when {
+                    equalizer?.enabled != true -> "Off"
+                    equalizer?.preset != null -> equalizer?.preset.orEmpty()
+                    else -> "Custom"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         val wifiQuality by viewModel.wifiQuality.collectAsStateWithLifecycle()
         val mobileQuality by viewModel.mobileQuality.collectAsStateWithLifecycle()
         QualityRow("Audio quality on Wi-Fi", wifiQuality, viewModel::setWifiQuality)

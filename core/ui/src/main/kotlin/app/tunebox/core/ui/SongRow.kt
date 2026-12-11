@@ -32,6 +32,8 @@ import app.tunebox.core.innertube.resizedThumbnail
 import app.tunebox.core.model.Artist
 import app.tunebox.core.model.Song
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 
 /** A song with its art, artists, album and length. Long-press or ⋮ opens [SongMenu]. */
 @Composable
@@ -128,6 +130,29 @@ fun Artwork(url: String?, size: Dp, modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     )
+}
+
+/** The pixel size the mini player's 44 dp cover loads at (Artwork asks for 3 px per dp). */
+const val MINI_COVER_PX = 132
+
+/** The pixel size of Now Playing's big cover. */
+const val BIG_COVER_PX = 720
+
+/**
+ * Now Playing's big cover, showing the mini player's small one (already in memory) until the
+ * sharp one arrives, rather than a blank tile.
+ */
+@Composable
+fun rememberBigCover(url: String?): ImageRequest? {
+    val context = LocalPlatformContext.current
+    return remember(url, context) {
+        url?.let {
+            ImageRequest.Builder(context)
+                .data(resizedThumbnail(it, BIG_COVER_PX))
+                .placeholderMemoryCacheKey(resizedThumbnail(it, MINI_COVER_PX))
+                .build()
+        }
+    }
 }
 
 private fun Song.subtitle(): String = buildList {

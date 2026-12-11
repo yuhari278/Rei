@@ -141,6 +141,7 @@ fun DownloadedSongs(
                     val index = ready.indexOfFirst { it.id == song.id }
                     if (index >= 0) onPlay(ready, index, false)
                 },
+                modifier = Modifier.animateItem(),
             )
         }
     }

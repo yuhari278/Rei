@@ -1,5 +1,6 @@
 package app.tunebox.feature.collection
 
+import app.tunebox.core.ui.CollectionSkeleton
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -101,9 +102,7 @@ fun CollectionScreen(
                 onRemoveDownloads = onRemoveDownloads,
                 onAllDownloaded = onAllDownloaded,
             )
-            state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            state.loading -> CollectionSkeleton()
             else -> Column(
                 Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,7 +157,9 @@ private fun Songs(
                 onAllDownloaded = { onAllDownloaded(page) },
             )
         }
-        itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
+        // A playlist entry's own ID, so a removed song's neighbours slide up rather than the
+        // rows after it all being swapped for new ones. Albums don't change; position will do.
+        itemsIndexed(songs, key = { index, song -> song.setVideoId ?: "$index:${song.id}" }) { index, song ->
             if (page.kind == CollectionKind.ALBUM) {
                 TrackRow(number = index + 1, song = song, onClick = { onPlay(songs, index, null) })
             } else {
@@ -166,6 +167,7 @@ private fun Songs(
                     song = song,
                     onClick = { onPlay(songs, index, null) },
                     onRemoveFromPlaylist = if (page.editable && song.setVideoId != null) ({ onRemove(song) }) else null,
+                    modifier = Modifier.animateItem(),
                 )
             }
         }

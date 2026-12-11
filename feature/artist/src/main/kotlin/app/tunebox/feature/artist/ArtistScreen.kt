@@ -1,5 +1,6 @@
 package app.tunebox.feature.artist
 
+import app.tunebox.core.ui.ArtistSkeleton
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -96,9 +97,7 @@ fun ArtistScreen(
                 onOpenArtist = onOpenArtist,
                 onOpenMore = onOpenMore,
             )
-            state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            state.loading -> ArtistSkeleton()
             else -> Column(
                 Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
