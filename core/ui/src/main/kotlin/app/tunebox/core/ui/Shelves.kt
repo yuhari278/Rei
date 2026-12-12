@@ -1,27 +1,31 @@
 package app.tunebox.core.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ripple
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,10 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.unit.dp
 import app.tunebox.core.model.Artist
 import app.tunebox.core.model.CollectionCard
@@ -88,9 +89,16 @@ fun ShelfItems(
 @Composable
 private fun SongGrid(songs: List<Song>, onPlay: (songs: List<Song>, index: Int) -> Unit) {
     val rows = minOf(4, songs.size)
-    // Most of the width (the next column peeks in), but no wider than a row needs: sideways,
-    // two columns show.
-    val columnWidth = minOf(LocalConfiguration.current.screenWidthDp * 0.85f, MAX_SONG_COLUMN).dp
+    BoxWithConstraints {
+        // Most of the room it has (the next column peeks in), but no wider than a row needs:
+        // across a sideways screen, two columns show.
+        val columnWidth = minOf(maxWidth * 0.85f, MAX_SONG_COLUMN)
+        SongColumns(songs, rows, columnWidth, onPlay)
+    }
+}
+
+@Composable
+private fun SongColumns(songs: List<Song>, rows: Int, columnWidth: Dp, onPlay: (songs: List<Song>, index: Int) -> Unit) {
     LazyHorizontalGrid(
         rows = GridCells.Fixed(rows),
         modifier = Modifier.fillMaxWidth().height(68.dp * rows),
@@ -273,5 +281,5 @@ private fun CardText(title: String, subtitle: String, align: TextAlign) {
     }
 }
 
-/** The widest a column of song rows gets (dp). */
-private const val MAX_SONG_COLUMN = 400f
+/** The widest a column of song rows gets. */
+private val MAX_SONG_COLUMN = 400.dp

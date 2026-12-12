@@ -22,41 +22,68 @@ data class EqualizerInfo(
 ) {
     companion object {
         /**
+         * What the phone offers, once read. Some phones (this OPPO among them) allow one
+         * equalizer at a time, so while the player holds its own, a second one to read from
+         * can't be made: the player's tells this what it offers instead.
+         */
+        @Volatile
+        private var known: EqualizerInfo? = null
+
+        /**
          * Read the phone's equalizer, on an audio session of its own (nothing needs to be
-         * playing). Null if the phone has none.
+         * playing), unless already known. Null if the phone has none.
          */
         fun probe(context: Context): EqualizerInfo? {
+            known?.let { return it }
             val session = context.getSystemService(AudioManager::class.java).generateAudioSessionId()
             var eq: Equalizer? = null
             var bass: BassBoost? = null
             return try {
                 eq = Equalizer(0, session)
-                val bands = eq.numberOfBands.toInt()
-                val range = eq.bandLevelRange
-                val presets = (0 until eq.numberOfPresets).map { i ->
-                    eq.usePreset(i.toShort())
-                    eq.getPresetName(i.toShort()) to (0 until bands).map { b -> eq.getBandLevel(b.toShort()).toInt() }
-                }
                 val hasBass = try {
                     bass = BassBoost(0, session)
                     bass.strengthSupported
                 } catch (e: Exception) {
                     false
                 }
-                EqualizerInfo(
-                    bandFrequencies = (0 until bands).map { eq.getCenterFreq(it.toShort()) / 1000 },
-                    minLevel = range[0].toInt(),
-                    maxLevel = range[1].toInt(),
-                    presets = presets,
-                    hasBassBoost = hasBass,
-                )
+                read(eq, hasBass)
             } catch (e: Exception) {
                 Log.w("Tunebox", "no equalizer: ${e.message}")
-                null
+                // The player may have made its own in the meantime.
+                known
             } finally {
                 eq?.release()
                 bass?.release()
             }
+        }
+
+        /**
+         * Note what [eq] offers. Goes through its presets, so only for one that's off (as
+         * it is when just made): on, the sound would jump through them.
+         */
+        internal fun learn(eq: Equalizer, hasBass: Boolean) {
+            if (known != null) return
+            try {
+                read(eq, hasBass)
+            } catch (e: Exception) {
+                Log.w("Tunebox", "equalizer not read: ${e.message}")
+            }
+        }
+
+        private fun read(eq: Equalizer, hasBass: Boolean): EqualizerInfo {
+            val bands = eq.numberOfBands.toInt()
+            val range = eq.bandLevelRange
+            val presets = (0 until eq.numberOfPresets).map { i ->
+                eq.usePreset(i.toShort())
+                eq.getPresetName(i.toShort()) to (0 until bands).map { b -> eq.getBandLevel(b.toShort()).toInt() }
+            }
+            return EqualizerInfo(
+                bandFrequencies = (0 until bands).map { eq.getCenterFreq(it.toShort()) / 1000 },
+                minLevel = range[0].toInt(),
+                maxLevel = range[1].toInt(),
+                presets = presets,
+                hasBassBoost = hasBass,
+            ).also { known = it }
         }
     }
 }
@@ -88,6 +115,8 @@ internal class AudioEffects(private val context: Context) {
         } catch (e: Exception) {
             null
         }
+        // Read while still off; apply() then sets the saved levels.
+        equalizer?.let { EqualizerInfo.learn(it, bassBoost != null) }
         context.sendBroadcast(sessionIntent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION))
         apply(settings)
     }

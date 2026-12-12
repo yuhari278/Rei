@@ -1,15 +1,11 @@
 package app.tunebox.core.ui
 
-import app.tunebox.core.innertube.resizedThumbnail
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,10 +21,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ripple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,13 +38,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tunebox.core.innertube.resizedThumbnail
 import app.tunebox.core.model.CollectionCard
 import app.tunebox.core.model.HomeItem
 import app.tunebox.core.model.Song
 import coil3.compose.AsyncImage
 
 /**
- * Quick picks: square covers with the title on them, three by three (six by two when the
+ * Quick picks: square covers with the title on them, three by three (two rows when the
  * screen is wide, so a tile isn't as tall as the screen), swiped a page at a time with dots
  * under them. A song plays the shelf's songs from it; a playlist opens.
  */
@@ -55,9 +56,25 @@ internal fun QuickPicksGrid(
     onOpenCollection: (CollectionCard) -> Unit,
 ) {
     val songs = remember(items) { items.filterIsInstance<HomeItem.SongItem>().map { it.song } }
-    val wide = isWide()
-    val columns = if (wide) WIDE_COLUMNS else COLUMNS
-    val pages = remember(items, wide) { items.chunked(if (wide) WIDE_COLUMNS * WIDE_ROWS else COLUMNS * ROWS) }
+    // Sideways the screen is short: two rows. Six across with the whole width to itself,
+    // three beside another shelf.
+    val rows = if (isWide()) WIDE_ROWS else ROWS
+    BoxWithConstraints {
+        val columns = if (maxWidth > WIDE_FROM) WIDE_COLUMNS else COLUMNS
+        QuickPicksPages(items, songs, columns, rows, onPlay, onOpenCollection)
+    }
+}
+
+@Composable
+private fun QuickPicksPages(
+    items: List<HomeItem>,
+    songs: List<Song>,
+    columns: Int,
+    rows: Int,
+    onPlay: (songs: List<Song>, index: Int) -> Unit,
+    onOpenCollection: (CollectionCard) -> Unit,
+) {
+    val pages = remember(items, columns, rows) { items.chunked(columns * rows) }
     val pager = rememberPagerState { pages.size }
     Column {
         HorizontalPager(
@@ -204,5 +221,7 @@ private const val COLUMNS = 3
 private const val ROWS = 3
 private const val WIDE_COLUMNS = 6
 private const val WIDE_ROWS = 2
+/** Wider than this, Quick picks has room for six across. */
+private val WIDE_FROM = 600.dp
 private const val MAX_VIDEO_CARD = 360f
 private val GAP = 6.dp
