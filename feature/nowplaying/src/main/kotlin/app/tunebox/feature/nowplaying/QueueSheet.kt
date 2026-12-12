@@ -12,6 +12,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -39,8 +43,12 @@ import kotlinx.coroutines.launch
  * It only moves while [enabled]: not while the player itself is still opening or closing.
  */
 @Stable
-internal class QueueSheet(private val scope: CoroutineScope, val enabled: () -> Boolean) {
-    var progress by mutableFloatStateOf(0f)
+internal class QueueSheet(
+    private val scope: CoroutineScope,
+    startUp: Boolean = false,
+    val enabled: () -> Boolean,
+) {
+    var progress by mutableFloatStateOf(if (startUp) 1f else 0f)
         private set
 
     /** On screen at all: while it's hidden there's no queue to compose. */
@@ -162,7 +170,12 @@ internal class QueueSheet(private val scope: CoroutineScope, val enabled: () -> 
 internal fun rememberQueueSheet(enabled: () -> Boolean): QueueSheet {
     val scope = rememberCoroutineScope()
     val enabledNow by rememberUpdatedState(enabled)
-    return remember(scope) { QueueSheet(scope) { enabledNow() } }
+    // Whether it's up survives the screen being rebuilt (turning the phone), so the queue
+    // is still there afterwards.
+    var up by rememberSaveable { mutableStateOf(false) }
+    val sheet = remember(scope) { QueueSheet(scope, startUp = up) { enabledNow() } }
+    LaunchedEffect(sheet) { snapshotFlow { sheet.progress >= 0.5f }.collect { up = it } }
+    return sheet
 }
 
 /**

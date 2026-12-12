@@ -169,9 +169,15 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
     val max = info.maxLevel.toFloat()
     val scope = rememberCoroutineScope()
 
+    // What was last sent: controls let go in the same moment (two fingers, say the bass and
+    // a band) each build on the other's change, not on the same stale copy.
+    val latest = remember(eq) { arrayOf(eq.copy(bandLevels = levels)) }
+    fun send(change: (EqualizerSettings) -> EqualizerSettings) {
+        latest[0] = change(latest[0])
+        onChange(latest[0])
+    }
+
     // Each band glides to a new preset; a band under a finger follows it exactly.
-    // What's been sent so far, so two faders let go at once both count, not just the last.
-    val sent = remember(levels) { levels.toMutableList() }
     val gliding = remember(bands) { List(bands) { Animatable(levels[it].toFloat()) } }
     val held = remember { mutableStateMapOf<Int, Float>() }
     LaunchedEffect(levels) {
@@ -215,7 +221,7 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
                     label = "Bass",
                     description = "Bass boost",
                     onValueChange = { bass = it },
-                    onValueChangeFinished = { onChange(eq.copy(bassBoost = (bass * 10).roundToInt())) },
+                    onValueChangeFinished = { send { it.copy(bassBoost = (bass * 10).roundToInt()) } },
                 )
             }
         }
@@ -251,8 +257,7 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
                         onValueChangeFinished = {
                             val now = held[band] ?: return@Fader
                             // Moving a band makes it your own setting, no longer the preset.
-                            sent[band] = now.roundToInt()
-                            onChange(eq.copy(preset = null, bandLevels = sent.toList()))
+                            send { it.copy(preset = null, bandLevels = it.bandLevels.toMutableList().also { l -> l[band] = now.roundToInt() }) }
                             scope.launch {
                                 gliding[band].snapTo(now)
                                 held.remove(band)
@@ -282,7 +287,7 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
             item(key = "custom") {
                 FilterChip(
                     selected = eq.preset == null,
-                    onClick = { onChange(eq.copy(preset = null)) },
+                    onClick = { send { it.copy(preset = null) } },
                     label = { Text("Custom") },
                     enabled = on,
                 )
@@ -290,7 +295,7 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
             items(info.presets, key = { it.first }) { (name, presetLevels) ->
                 FilterChip(
                     selected = eq.preset == name,
-                    onClick = { onChange(eq.copy(preset = name, bandLevels = presetLevels)) },
+                    onClick = { send { it.copy(preset = name, bandLevels = presetLevels) } },
                     label = { Text(name) },
                     enabled = on,
                 )
@@ -298,7 +303,7 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
         }
     }
     TextButton(
-        onClick = { onChange(eq.copy(preset = null, bandLevels = List(bands) { 0 }, bassBoost = 0)) },
+        onClick = { send { it.copy(preset = null, bandLevels = List(bands) { 0 }, bassBoost = 0) } },
         enabled = on,
         modifier = Modifier.padding(horizontal = 12.dp),
     ) { Text("Reset to flat") }

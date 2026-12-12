@@ -76,6 +76,8 @@ import app.tunebox.core.model.LyricsRequest
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -725,8 +727,18 @@ private fun QueueLayer(player: PlayerConnection, queue: QueueSheet, built: Boole
         player = player,
         sheet = queue,
         modifier = Modifier
-            // While hidden, out of reach of TalkBack; once up, announced as its own pane.
-            .then(if (shown) Modifier.semantics { paneTitle = "Queue" } else Modifier.clearAndSetSemantics {})
+            // While hidden, out of reach of TalkBack and of a keyboard's focus; once up,
+            // announced as its own pane.
+            .then(
+                if (shown) {
+                    Modifier.semantics { paneTitle = "Queue" }
+                } else {
+                    Modifier
+                        .clearAndSetSemantics {}
+                        .focusProperties { onEnter = { cancelFocusChange() } }
+                        .focusGroup()
+                },
+            )
             .graphicsLayer {
                 val progress = queue.progress
                 // Below the screen, and not drawn, while hidden.
