@@ -30,13 +30,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import app.tunebox.core.ui.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.tunebox.core.ui.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.tunebox.core.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -170,6 +170,8 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
     val scope = rememberCoroutineScope()
 
     // Each band glides to a new preset; a band under a finger follows it exactly.
+    // What's been sent so far, so two faders let go at once both count, not just the last.
+    val sent = remember(levels) { levels.toMutableList() }
     val gliding = remember(bands) { List(bands) { Animatable(levels[it].toFloat()) } }
     val held = remember { mutableStateMapOf<Int, Float>() }
     LaunchedEffect(levels) {
@@ -249,7 +251,8 @@ private fun Controls(info: EqualizerInfo, eq: EqualizerSettings, onChange: (Equa
                         onValueChangeFinished = {
                             val now = held[band] ?: return@Fader
                             // Moving a band makes it your own setting, no longer the preset.
-                            onChange(eq.copy(preset = null, bandLevels = levels.toMutableList().also { it[band] = now.roundToInt() }))
+                            sent[band] = now.roundToInt()
+                            onChange(eq.copy(preset = null, bandLevels = sent.toList()))
                             scope.launch {
                                 gliding[band].snapTo(now)
                                 held.remove(band)
@@ -386,8 +389,10 @@ private fun Fader(
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val tick = MaterialTheme.colorScheme.outlineVariant
     val haptics = LocalHapticFeedback.current
+    // Touched and dragged are kept apart: the tap detector lets go as a drag takes over.
     var pressed by remember { mutableStateOf(false) }
-    val knob by animateFloatAsState(if (pressed) 1f else 0f, label = "knob")
+    var dragging by remember { mutableStateOf(false) }
+    val knob by animateFloatAsState(if (pressed || dragging) 1f else 0f, label = "knob")
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
     val finish by rememberUpdatedState(onValueChangeFinished)
@@ -453,7 +458,7 @@ private fun Fader(
                     var target = 0f
                     detectVerticalDragGestures(
                         onDragStart = { at ->
-                            pressed = true
+                            dragging = true
                             val knobY = inset + (1f - (current - range.start) / span) * usable
                             target = if (abs(at.y - knobY) > 24.dp.toPx()) {
                                 range.start + (1f - ((at.y - inset) / usable).coerceIn(0f, 1f)) * span
@@ -463,11 +468,11 @@ private fun Fader(
                             moveTo(target)
                         },
                         onDragEnd = {
-                            pressed = false
+                            dragging = false
                             finish()
                         },
                         onDragCancel = {
-                            pressed = false
+                            dragging = false
                             finish()
                         },
                         onVerticalDrag = { change, dy ->
