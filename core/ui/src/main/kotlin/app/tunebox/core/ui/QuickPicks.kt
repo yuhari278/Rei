@@ -80,7 +80,9 @@ private fun QuickPicksPages(
         HorizontalPager(
             state = pager,
             contentPadding = PaddingValues(horizontal = 16.dp),
-            pageSpacing = 12.dp,
+            // More than the side padding, so the next page starts past the edge rather than
+            // showing a cut sliver of it; the dots say there's more.
+            pageSpacing = 24.dp,
             verticalAlignment = Alignment.Top,
         ) { page ->
             Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
