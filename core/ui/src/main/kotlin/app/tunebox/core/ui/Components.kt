@@ -1,5 +1,6 @@
 package app.tunebox.core.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,15 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,7 +21,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.takeOrElse
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -59,12 +56,15 @@ fun MiniPlayer(
     /** For the cover, which Now Playing's opening animation flies from. */
     artworkModifier: Modifier = Modifier,
 ) {
+    // The whole bar dips a little under the finger before Now Playing opens.
+    val touch = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         shape = shape,
         color = color.takeOrElse { MaterialTheme.colorScheme.surface },
         tonalElevation = if (color.isSpecified) 0.dp else 3.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().pressScale(touch, 0.97f),
+        interactionSource = touch,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -87,8 +87,7 @@ fun MiniPlayer(
             if (isLoading) {
                 CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
             } else {
-                val touch = remember { MutableInteractionSource() }
-                IconButton(onClick = onTogglePlay, modifier = Modifier.pressScale(touch, 0.8f), interactionSource = touch) {
+                IconButton(onClick = onTogglePlay) {
                     PlayPauseIcon(isPlaying)
                 }
             }

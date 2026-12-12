@@ -18,7 +18,8 @@ import com.google.common.util.concurrent.MoreExecutors
  */
 internal fun squareCover(source: Bitmap): Bitmap {
     val bitmap = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-    val (top, bottom) = letterbox(bitmap)
+    // Only wide pictures have bars: a square cover on a black background keeps its edges.
+    val (top, bottom) = if (bitmap.width > bitmap.height) letterbox(bitmap) else 0 to 0
     val height = bitmap.height - top - bottom
     val side = minOf(bitmap.width, height)
     if (side == bitmap.width && side == bitmap.height) return bitmap

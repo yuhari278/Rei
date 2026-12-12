@@ -2,7 +2,6 @@ package app.tunebox.core.ui
 
 import app.tunebox.core.innertube.resizedThumbnail
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +25,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ripple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -114,7 +114,7 @@ private fun Tile(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
                 interactionSource = touch,
-                indication = LocalIndication.current,
+                indication = ripple(),
                 onClick = onClick,
                 onLongClick = if (song != null) ({ menuOpen = true }) else null,
             ),
@@ -160,7 +160,7 @@ internal fun VideoCards(songs: List<Song>, onPlay: (songs: List<Song>, index: In
                     .clip(RoundedCornerShape(10.dp))
                     .combinedClickable(
                         interactionSource = touch,
-                        indication = LocalIndication.current,
+                        indication = ripple(),
                         onClick = { onPlay(songs, index) },
                         onLongClick = { menuOpen = true },
                     ),

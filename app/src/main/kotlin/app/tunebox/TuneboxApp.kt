@@ -391,6 +391,7 @@ fun TuneboxApp(player: PlayerConnection, openPlayerRequest: Int = 0) {
                     },
                     artworkModifier = remember(sheet) { Modifier.sheetTargetArt(sheet) },
                     isActive = { sheet.isShown },
+                    isSettledOpen = { sheet.progress.value >= 1f },
                 )
                 }
                 FlyingArtwork(sheet, playerState.artworkUrl, ARTWORK_CORNER)

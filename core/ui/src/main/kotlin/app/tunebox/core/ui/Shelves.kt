@@ -1,7 +1,6 @@
 package app.tunebox.core.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ripple
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -217,7 +217,7 @@ private fun Card(
             .pressScale(touch, 0.96f)
             .combinedClickable(
                 interactionSource = touch,
-                indication = LocalIndication.current,
+                indication = ripple(),
                 onClick = onClick,
                 onLongClick = if (menu != null) ({ menuOpen = true }) else null,
             ),
@@ -238,7 +238,7 @@ private fun ArtistCard(artist: Artist, onClick: () -> Unit, width: Dp = 150.dp) 
         Modifier
             .width(width)
             .pressScale(touch, 0.96f)
-            .combinedClickable(interactionSource = touch, indication = LocalIndication.current, onClick = onClick),
+            .combinedClickable(interactionSource = touch, indication = ripple(), onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Artwork(url = artist.thumbnailUrl, size = width, modifier = Modifier.clip(CircleShape))

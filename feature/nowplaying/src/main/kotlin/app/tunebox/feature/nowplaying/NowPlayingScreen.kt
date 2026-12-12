@@ -8,7 +8,7 @@ import app.tunebox.core.player.SleepTimer
 import android.os.SystemClock
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material3.TextButton
+import app.tunebox.core.ui.TextButton
 import androidx.compose.material3.AlertDialog
 import app.tunebox.core.ui.LocalSongActions
 import app.tunebox.core.ui.LocalDownloadStates
@@ -17,20 +17,12 @@ import app.tunebox.core.ui.Motion
 import app.tunebox.core.ui.PlayPauseIcon
 import app.tunebox.core.ui.rememberBigCover
 import app.tunebox.core.ui.popOnChange
-import app.tunebox.core.ui.pressScale
 import androidx.compose.runtime.MutableLongState
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,9 +37,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
+import app.tunebox.core.ui.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.tunebox.core.ui.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -78,10 +70,15 @@ import app.tunebox.core.model.LyricsRequest
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -97,8 +94,6 @@ import app.tunebox.core.ui.R
 import app.tunebox.core.ui.formatDuration
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.palette.graphics.Palette
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -134,14 +129,27 @@ fun NowPlayingScreen(
      * the screen opening or closing doesn't redraw whoever shows it.
      */
     isActive: () -> Boolean = { true },
+    /** Fully open and still, rather than opening or closing: only then can the queue be pulled up. */
+    isSettledOpen: () -> Boolean = { true },
 ) {
     // Watched inside effects only: opening or closing mustn't rebuild the screen mid-animation.
     val activeNow by rememberUpdatedState(isActive)
     val state by player.state.collectAsStateWithLifecycle()
-    var queueOpen by remember { mutableStateOf(false) }
-    // Closing the player closes the queue too, so it doesn't catch Back while out of sight.
+    val queue = rememberQueueSheet(enabled = isSettledOpen)
+    // The queue is built once, shortly after the player first opens and its opening has
+    // settled, and then kept: building it takes a moment, better spent once while the
+    // player sits still than mid-swipe or on every opening. Closing the player puts the
+    // queue away (hidden, it catches neither touches nor Back).
+    var queueBuilt by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        snapshotFlow { activeNow() }.collect { if (!it) queueOpen = false }
+        snapshotFlow { activeNow() }.collectLatest { active ->
+            if (active) {
+                delay(QUEUE_BUILD_DELAY_MS)
+                queueBuilt = true
+            } else {
+                queue.snapClosed()
+            }
+        }
     }
     val songId = state.queue.getOrNull(state.currentIndex)?.songId
     var lyrics by remember(songId) { mutableStateOf<LyricsState>(LyricsState.Loading) }
@@ -175,7 +183,8 @@ fun NowPlayingScreen(
     // seek bar and lyrics read it, so only they redraw as it ticks, not the whole screen.
     val position = remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.isPlaying, state.title) {
-        snapshotFlow { activeNow() }.collectLatest { active ->
+        // Not while the queue covers the player: nothing of it is on screen then.
+        snapshotFlow { activeNow() && queue.progress < 1f }.collectLatest { active ->
             while (active) {
                 position.longValue = player.positionMs()
                 if (!state.isPlaying) break
@@ -184,8 +193,21 @@ fun NowPlayingScreen(
         }
     }
 
-    Box(modifier.fillMaxSize()) {
-    Surface(Modifier.fillMaxSize(), color = surface) {
+    Box(modifier.fillMaxSize().onSizeChanged { queue.distance = it.height.toFloat() }) {
+    Surface(
+        Modifier
+            .fillMaxSize()
+            .swipeUpForQueue(queue)
+            // Steps back a little as the queue comes up over it, and isn't drawn under it.
+            .graphicsLayer {
+                val progress = queue.progress
+                val scale = 1f - 0.06f * progress
+                scaleX = scale
+                scaleY = scale
+                alpha = if (progress >= 1f) 0f else 1f
+            },
+        color = surface,
+    ) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -214,10 +236,16 @@ fun NowPlayingScreen(
                 if (songId != null) DownloadButton(songId, player)
                 if (loadLyrics != null) {
                     IconButton(onClick = { onLyricsOpenChange(!lyricsOpen) }) {
+                        val lyricsTint by animateColorAsState(
+                            if (lyricsOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            Motion.effects(),
+                            label = "lyricsTint",
+                        )
                         Icon(
                             painterResource(R.drawable.ic_lyrics),
                             contentDescription = if (lyricsOpen) "Hide lyrics" else "Lyrics",
-                            tint = if (lyricsOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            tint = lyricsTint,
+                            modifier = Modifier.popOnChange(lyricsOpen) { it },
                         )
                     }
                 }
@@ -227,7 +255,7 @@ fun NowPlayingScreen(
                 }) {
                     Icon(painterResource(R.drawable.ic_radio), contentDescription = "Start radio")
                 }
-                IconButton(onClick = { queueOpen = true }) {
+                IconButton(onClick = queue::open) {
                     Icon(painterResource(R.drawable.ic_queue), contentDescription = "Queue")
                 }
             }
@@ -292,22 +320,18 @@ fun NowPlayingScreen(
                     active = state.shuffle,
                     onClick = player::toggleShuffle,
                 )
-                val previousTouch = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = player::previous,
-                    modifier = Modifier.size(56.dp).pressScale(previousTouch, 0.8f),
-                    interactionSource = previousTouch,
+                    modifier = Modifier.size(56.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous", Modifier.size(36.dp))
                 }
-                val playTouch = remember { MutableInteractionSource() }
                 // Square-ish while playing, round while paused: the button itself says which.
                 val playCorner by animateDpAsState(if (state.isPlaying) 22.dp else 36.dp, Motion.fastSpatial(), label = "playCorner")
                 FilledIconButton(
                     onClick = player::togglePlayPause,
-                    modifier = Modifier.size(72.dp).pressScale(playTouch, 0.88f),
+                    modifier = Modifier.size(72.dp),
                     shape = RoundedCornerShape(playCorner),
-                    interactionSource = playTouch,
                 ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -315,12 +339,10 @@ fun NowPlayingScreen(
                         PlayPauseIcon(state.isPlaying, Modifier.size(40.dp))
                     }
                 }
-                val nextTouch = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = player::next,
                     enabled = state.hasNext,
-                    modifier = Modifier.size(56.dp).pressScale(nextTouch, 0.8f),
-                    interactionSource = nextTouch,
+                    modifier = Modifier.size(56.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_skip_next), contentDescription = "Next", Modifier.size(36.dp))
                 }
@@ -343,10 +365,7 @@ fun NowPlayingScreen(
         }
     }
 
-    AnimatedVisibility(visible = queueOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-        BackHandler { queueOpen = false }
-        QueueScreen(player = player, onClose = { queueOpen = false })
-    }
+    QueueLayer(player, queue, built = queueBuilt)
     }
 }
 
@@ -415,12 +434,17 @@ private fun SeekBar(position: MutableLongState, duration: Long?, onSeek: (Long) 
 
 @Composable
 private fun ToggleButton(icon: Int, description: String, active: Boolean, onClick: () -> Unit) {
-    val touch = remember { MutableInteractionSource() }
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).pressScale(touch, 0.8f), interactionSource = touch) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        val tint by animateColorAsState(
+            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            Motion.effects(),
+            label = "toggleTint",
+        )
         Icon(
             painterResource(icon),
             contentDescription = description,
-            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = tint,
+            modifier = Modifier.popOnChange(active) { it },
         )
     }
 }
@@ -618,3 +642,66 @@ private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
 /** The big artwork's corners; the opening animation rounds its flying copy to match. */
 val ARTWORK_CORNER = 12.dp
+
+/**
+ * The queue over the player, with the dim behind it. Its own function, so the sheet coming
+ * and going recomposes just this, not the whole player. Built (hidden) once [built], so the
+ * first swipe up doesn't have to build it mid-gesture.
+ */
+@Composable
+private fun QueueLayer(player: PlayerConnection, queue: QueueSheet, built: Boolean) {
+    val shown = queue.isShown
+    if (shown) {
+        // Back follows the finger: the queue slides down a little while the gesture is
+        // made, goes on letting go, and comes back up if it's cancelled.
+        PredictiveBackHandler { gesture ->
+            try {
+                gesture.collect { queue.backPreview(it.progress) }
+                queue.close()
+            } catch (e: CancellationException) {
+                queue.open()
+                throw e
+            }
+        }
+        // The dim above a part-way sheet: a tap puts the queue away and a drag moves it,
+        // rather than reaching the player underneath.
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(queue) { detectTapGestures { queue.close() } }
+                .dragQueue(queue)
+                .drawBehind {
+                    val progress = queue.progress
+                    if (progress < 1f) drawRect(Color.Black.copy(alpha = 0.4f * progress))
+                },
+        )
+    }
+    if (!built && !shown) return
+    QueueScreen(
+        player = player,
+        sheet = queue,
+        modifier = Modifier
+            // While hidden, out of reach of TalkBack; once up, announced as its own pane.
+            .then(if (shown) Modifier.semantics { paneTitle = "Queue" } else Modifier.clearAndSetSemantics {})
+            .graphicsLayer {
+                val progress = queue.progress
+                // Below the screen, and not drawn, while hidden.
+                translationY = (1f - progress) * size.height
+                alpha = if (progress > 0f) 1f else 0f
+                // Rounded while it's a sheet being pulled (all four corners: a plain rounded
+                // rectangle clips cheaply, and the bottom ones are off-screen), square once
+                // it fills the screen, with no clipping as the list scrolls.
+                if (progress < 1f) {
+                    shape = RoundedCornerShape(QUEUE_CORNER * (1f - progress))
+                    clip = true
+                } else {
+                    clip = false
+                }
+            },
+    )
+}
+
+private val QUEUE_CORNER = 28.dp
+
+/** After the player opens, how long until the queue is built: past the opening animation. */
+private const val QUEUE_BUILD_DELAY_MS = 700L

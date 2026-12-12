@@ -55,7 +55,7 @@ android {
 
 // A baseline profile: the code the phone compiles ahead of time at install, so startup
 // and first scrolls don't run interpreted. Made on a phone by :baselineprofile
-// (./gradlew :app:generateFastBaselineProfile) and checked in, so every build has it.
+// (./gradlew :app:generateBaselineProfile) and checked in, so every build has it.
 baselineProfile {
     mergeIntoMain = true
     automaticGenerationDuringBuild = false
