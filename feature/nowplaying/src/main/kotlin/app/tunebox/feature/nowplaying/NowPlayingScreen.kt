@@ -24,6 +24,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import app.tunebox.core.ui.isWide
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -208,14 +214,9 @@ fun NowPlayingScreen(
             },
         color = surface,
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(tint, surface)))
-                .systemBarsPadding()
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        // The player's pieces: stacked in portrait, side by side when the screen is wide (a
+        // phone turned sideways), where a stack would push the controls off the bottom.
+        val actions: @Composable () -> Unit = {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onCollapse) {
                     Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Close player")
@@ -259,7 +260,9 @@ fun NowPlayingScreen(
                     Icon(painterResource(R.drawable.ic_queue), contentDescription = "Queue")
                 }
             }
-
+        }
+        // The cover, or the lyrics in its place, filling [place].
+        val cover: @Composable (place: Modifier) -> Unit = { place ->
             if (lyricsOpen) {
                 LyricsPane(
                     state = lyrics,
@@ -269,23 +272,22 @@ fun NowPlayingScreen(
                         position.longValue = ms
                     },
                     onRetry = { lyricsTries++ },
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp),
+                    modifier = place,
                 )
             } else {
-                Spacer(Modifier.weight(0.5f))
                 AsyncImage(
                     model = rememberBigCover(state.artworkUrl),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = artworkModifier
-                        .fillMaxWidth()
+                        .then(place)
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(ARTWORK_CORNER))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
-                Spacer(Modifier.weight(0.5f))
             }
-
+        }
+        val details: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     state.title ?: "",
@@ -305,63 +307,105 @@ fun NowPlayingScreen(
                     modifier = if (artistId != null) Modifier.clickable { onOpenArtist(artistId) } else Modifier,
                 )
             }
-
-            Spacer(Modifier.height(16.dp))
-            SeekBar(position, state.durationMs, onSeek = player::seekTo)
-            Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ToggleButton(
-                    icon = R.drawable.ic_shuffle,
-                    description = if (state.shuffle) "Shuffle on" else "Shuffle off",
-                    active = state.shuffle,
-                    onClick = player::toggleShuffle,
-                )
-                IconButton(
-                    onClick = player::previous,
-                    modifier = Modifier.size(56.dp),
+        }
+        val controls: @Composable () -> Unit = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SeekBar(position, state.durationMs, onSeek = player::seekTo)
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous", Modifier.size(36.dp))
+                    ToggleButton(
+                        icon = R.drawable.ic_shuffle,
+                        description = if (state.shuffle) "Shuffle on" else "Shuffle off",
+                        active = state.shuffle,
+                        onClick = player::toggleShuffle,
+                    )
+                    IconButton(
+                        onClick = player::previous,
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous", Modifier.size(36.dp))
+                    }
+                    // Square-ish while playing, round while paused: the button itself says which.
+                    val playCorner by animateDpAsState(if (state.isPlaying) 22.dp else 36.dp, Motion.fastSpatial(), label = "playCorner")
+                    FilledIconButton(
+                        onClick = player::togglePlayPause,
+                        modifier = Modifier.size(72.dp),
+                        shape = RoundedCornerShape(playCorner),
+                    ) {
+                        if (state.isLoading) {
+                            CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        } else {
+                            PlayPauseIcon(state.isPlaying, Modifier.size(40.dp))
+                        }
+                    }
+                    IconButton(
+                        onClick = player::next,
+                        enabled = state.hasNext,
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_skip_next), contentDescription = "Next", Modifier.size(36.dp))
+                    }
+                    ToggleButton(
+                        icon = if (state.repeat == RepeatMode.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
+                        description = when (state.repeat) {
+                            RepeatMode.OFF -> "Repeat off"
+                            RepeatMode.ALL -> "Repeat all"
+                            RepeatMode.ONE -> "Repeat one"
+                        },
+                        active = state.repeat != RepeatMode.OFF,
+                        onClick = player::cycleRepeat,
+                    )
                 }
-                // Square-ish while playing, round while paused: the button itself says which.
-                val playCorner by animateDpAsState(if (state.isPlaying) 22.dp else 36.dp, Motion.fastSpatial(), label = "playCorner")
-                FilledIconButton(
-                    onClick = player::togglePlayPause,
-                    modifier = Modifier.size(72.dp),
-                    shape = RoundedCornerShape(playCorner),
-                ) {
-                    if (state.isLoading) {
-                        CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    } else {
-                        PlayPauseIcon(state.isPlaying, Modifier.size(40.dp))
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SleepTimerButton(player.sleepTimer)
+                    SpeedButton(state.speed, player::setSpeed)
+                }
+            }
+        }
+        val background = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(tint, surface)))
+            .systemBarsPadding()
+            .padding(horizontal = 24.dp)
+        if (!isWide()) {
+            Column(background, horizontalAlignment = Alignment.CenterHorizontally) {
+                actions()
+                if (lyricsOpen) {
+                    cover(Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp))
+                } else {
+                    Spacer(Modifier.weight(0.5f))
+                    cover(Modifier.fillMaxWidth())
+                    Spacer(Modifier.weight(0.5f))
+                }
+                details()
+                Spacer(Modifier.height(16.dp))
+                controls()
+                Spacer(Modifier.weight(0.4f))
+            }
+        } else {
+            Row(background, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                // The cover as tall as the screen allows; lyrics get half the width.
+                cover(
+                    if (lyricsOpen) Modifier.weight(1f).fillMaxHeight().padding(vertical = 16.dp)
+                    else Modifier.fillMaxHeight().padding(vertical = 16.dp),
+                )
+                // Spread out to fill the height, and scrollable should a small screen not fit it all.
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        actions()
+                        details()
+                        controls()
                     }
                 }
-                IconButton(
-                    onClick = player::next,
-                    enabled = state.hasNext,
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_skip_next), contentDescription = "Next", Modifier.size(36.dp))
-                }
-                ToggleButton(
-                    icon = if (state.repeat == RepeatMode.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
-                    description = when (state.repeat) {
-                        RepeatMode.OFF -> "Repeat off"
-                        RepeatMode.ALL -> "Repeat all"
-                        RepeatMode.ONE -> "Repeat one"
-                    },
-                    active = state.repeat != RepeatMode.OFF,
-                    onClick = player::cycleRepeat,
-                )
             }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SleepTimerButton(player.sleepTimer)
-                SpeedButton(state.speed, player::setSpeed)
-            }
-            Spacer(Modifier.weight(0.4f))
         }
     }
 

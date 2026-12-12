@@ -61,6 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import app.tunebox.core.model.MiniPlayerStyle
+import app.tunebox.core.ui.isWide
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.IntrinsicSize
 import app.tunebox.core.ui.Artwork
 import app.tunebox.core.ui.MiniPlayer
 import app.tunebox.core.ui.R as UiR
@@ -107,13 +110,48 @@ internal fun sheetCorners(style: MiniPlayerStyle): Pair<Dp, Dp> = when (style) {
 
 /**
  * The mini player and the tabs, floating over the page, in one of three [style]s. With
- * nothing playing ([nowPlaying] null) all three are just the tab pill.
+ * nothing playing ([nowPlaying] null) all three are just the tab pill. When the screen is
+ * wide (sideways), the song and the tabs sit side by side rather than stacked, so the bars
+ * take one row of the little height there is.
  */
 @Composable
 internal fun BottomBars(style: MiniPlayerStyle, tabs: List<TabItem>, nowPlaying: NowPlayingBar?, modifier: Modifier = Modifier) {
     val outer = modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp)
+    val wide = isWide()
     when {
-        nowPlaying == null -> Box(outer.padding(horizontal = SIDE_GAP)) { TabPill(tabs, Modifier.fillMaxWidth()) }
+        nowPlaying == null -> Box(outer.padding(horizontal = SIDE_GAP), contentAlignment = Alignment.Center) {
+            TabPill(tabs, if (wide) Modifier.width(WIDE_TABS) else Modifier.fillMaxWidth())
+        }
+        wide && style == MiniPlayerStyle.PILLS -> Row(
+            outer.padding(horizontal = SIDE_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val shape = RoundedCornerShape(22.dp)
+            SongBar(nowPlaying, Modifier.weight(1f).shadow(6.dp, shape), shape, barColor())
+            TabPill(tabs, Modifier.width(WIDE_TABS))
+        }
+        wide && style == MiniPlayerStyle.CARD -> {
+            val shape = RoundedCornerShape(26.dp)
+            Row(
+                outer
+                    .padding(horizontal = SIDE_GAP)
+                    .shadow(6.dp, shape)
+                    .clip(shape)
+                    .background(barColor())
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SongBar(nowPlaying, Modifier.weight(1f), RoundedCornerShape(0.dp), Color.Transparent)
+                VerticalDivider(
+                    Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                )
+                Row(Modifier.width(WIDE_TABS).height(TAB_BAR_HEIGHT)) {
+                    tabs.forEach { TabButton(it, Modifier.weight(1f)) }
+                }
+            }
+        }
         style == MiniPlayerStyle.PILLS -> Column(
             outer,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -333,6 +371,9 @@ private fun Bubble(song: NowPlayingBar) {
 }
 
 private val TAB_BAR_HEIGHT = 58.dp
+
+/** The tabs' width beside the song when the screen is wide: room for three, no more. */
+private val WIDE_TABS = 320.dp
 /** How far to swipe the mini player to skip a song. */
 private val SKIP_SWIPE = 96.dp
 

@@ -88,7 +88,9 @@ fun ShelfItems(
 @Composable
 private fun SongGrid(songs: List<Song>, onPlay: (songs: List<Song>, index: Int) -> Unit) {
     val rows = minOf(4, songs.size)
-    val columnWidth = (LocalConfiguration.current.screenWidthDp * 0.85f).dp
+    // Most of the width (the next column peeks in), but no wider than a row needs: sideways,
+    // two columns show.
+    val columnWidth = minOf(LocalConfiguration.current.screenWidthDp * 0.85f, MAX_SONG_COLUMN).dp
     LazyHorizontalGrid(
         rows = GridCells.Fixed(rows),
         modifier = Modifier.fillMaxWidth().height(68.dp * rows),
@@ -184,9 +186,11 @@ fun CardGrid(
 ) {
     val songs = items.filterIsInstance<HomeItem.SongItem>().map { it.song }
     val spacing = 12.dp
-    val width = ((LocalConfiguration.current.screenWidthDp.dp - 16.dp * 2 - spacing) / 2)
+    // Two across, four when the screen is wide: square covers two across would be taller than it.
+    val columns = if (isWide()) 4 else 2
+    val width = (LocalConfiguration.current.screenWidthDp.dp - 16.dp * 2 - spacing * (columns - 1)) / columns
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(columns),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = LocalBottomBarPadding.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(spacing),
@@ -268,3 +272,6 @@ private fun CardText(title: String, subtitle: String, align: TextAlign) {
         )
     }
 }
+
+/** The widest a column of song rows gets (dp). */
+private const val MAX_SONG_COLUMN = 400f

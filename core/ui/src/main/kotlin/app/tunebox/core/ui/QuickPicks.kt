@@ -44,8 +44,9 @@ import app.tunebox.core.model.Song
 import coil3.compose.AsyncImage
 
 /**
- * Quick picks: square covers with the title on them, three by three, swiped a page at a
- * time with dots under them. A song plays the shelf's songs from it; a playlist opens.
+ * Quick picks: square covers with the title on them, three by three (six by two when the
+ * screen is wide, so a tile isn't as tall as the screen), swiped a page at a time with dots
+ * under them. A song plays the shelf's songs from it; a playlist opens.
  */
 @Composable
 internal fun QuickPicksGrid(
@@ -54,7 +55,9 @@ internal fun QuickPicksGrid(
     onOpenCollection: (CollectionCard) -> Unit,
 ) {
     val songs = remember(items) { items.filterIsInstance<HomeItem.SongItem>().map { it.song } }
-    val pages = remember(items) { items.chunked(PER_PAGE) }
+    val wide = isWide()
+    val columns = if (wide) WIDE_COLUMNS else COLUMNS
+    val pages = remember(items, wide) { items.chunked(if (wide) WIDE_COLUMNS * WIDE_ROWS else COLUMNS * ROWS) }
     val pager = rememberPagerState { pages.size }
     Column {
         HorizontalPager(
@@ -64,7 +67,7 @@ internal fun QuickPicksGrid(
             verticalAlignment = Alignment.Top,
         ) { page ->
             Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
-                pages[page].chunked(COLUMNS).forEach { row ->
+                pages[page].chunked(columns).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
                         row.forEach { item ->
                             Tile(item, Modifier.weight(1f)) {
@@ -76,7 +79,7 @@ internal fun QuickPicksGrid(
                             }
                         }
                         // Keep a short last row's tiles the same size as the others.
-                        repeat(COLUMNS - row.size) { Box(Modifier.weight(1f)) }
+                        repeat(columns - row.size) { Box(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -147,7 +150,8 @@ private fun Tile(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
 /** Music videos as wide 16:9 thumbnails with the title and artist under them, swiped sideways. */
 @Composable
 internal fun VideoCards(songs: List<Song>, onPlay: (songs: List<Song>, index: Int) -> Unit) {
-    val width = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
+    // Most of the width, but no wider than this: sideways, a card that wide is taller than the screen.
+    val width = minOf(LocalConfiguration.current.screenWidthDp * 0.8f, MAX_VIDEO_CARD).dp
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(songs, key = { index, song -> "$index:${song.id}" }) { index, song ->
             var menuOpen by remember { mutableStateOf(false) }
@@ -197,5 +201,8 @@ internal fun VideoCards(songs: List<Song>, onPlay: (songs: List<Song>, index: In
 /** A tile is about 105 dp wide; three pixels per dp covers the sharpest screens. */
 private const val TILE_PX = 320
 private const val COLUMNS = 3
-private const val PER_PAGE = 9
+private const val ROWS = 3
+private const val WIDE_COLUMNS = 6
+private const val WIDE_ROWS = 2
+private const val MAX_VIDEO_CARD = 360f
 private val GAP = 6.dp
