@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "app.tunebox.core.player"
+    namespace = "app.rei.core.player"
 }
 
 dependencies {

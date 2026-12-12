@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rei's icon: 零 (rei, zero) as a ring left open, with a note dropping into the gap. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M71.28,54 A17.28,17.28 0 1,1 56.70,36.93"
+        android:strokeColor="#CECBF6"
+        android:strokeWidth="8.64"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#F0997B"
+        android:pathData="M67.24,42.89 m-4.32,0 a4.32,4.32 0 1,0 8.64,0 a4.32,4.32 0 1,0 -8.64,0" />
+</vector>

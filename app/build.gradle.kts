@@ -1,21 +1,40 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.baselineprofile)
 }
 
+// The release key, from keystore.properties at the top of the project (kept out of git):
+// storeFile, storePassword, keyAlias, keyPassword. Without it, release builds come out
+// unsigned.
+val releaseKey = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { file ->
+    Properties().apply { file.inputStream().use(::load) }
+}
+
 android {
-    namespace = "app.tunebox"
+    namespace = "app.rei"
     compileSdk = 37
 
     defaultConfig {
-        // The app's permanent ID once released. Placeholder: change it freely until the
-        // first public release, never after. (Kotlin package names don't matter.)
-        applicationId = "app.tunebox"
+        // The app's permanent ID: phones treat a different one as a different app.
+        applicationId = "app.rei"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -24,7 +43,8 @@ android {
         }
         release {
             // R8: shrinks and optimizes the code (and drops unused resources). Rules for what
-            // it must keep are in proguard-rules.pro. Not signed yet: that needs your key.
+            // it must keep are in proguard-rules.pro.
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -69,13 +89,13 @@ fun isProfiling(buildType: String?) =
     buildType != null && (buildType.startsWith("nonMinified") || buildType.startsWith("benchmark"))
 
 android.buildTypes.configureEach {
-    // Installable on a phone like the debug app (release builds aren't signed yet).
+    // Installable on a phone like the debug app, with or without the release key.
     if (isProfiling(name)) signingConfig = android.signingConfigs.getByName("debug")
 }
 
 androidComponents {
     onVariants { variant ->
-        if (isProfiling(variant.buildType)) variant.applicationId.set("app.tunebox.debug.profile")
+        if (isProfiling(variant.buildType)) variant.applicationId.set("app.rei.debug.profile")
     }
 }
 

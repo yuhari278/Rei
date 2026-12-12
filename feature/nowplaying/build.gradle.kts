@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "app.tunebox.feature.nowplaying"
+    namespace = "app.rei.feature.nowplaying"
     buildFeatures { compose = true }
 }
 

@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "app.tunebox.baselineprofile"
+    namespace = "app.rei.baselineprofile"
     compileSdk = 37
 
     defaultConfig {
