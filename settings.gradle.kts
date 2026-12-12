@@ -24,7 +24,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Tunebox"
+rootProject.name = "Rei"
 
 include(
     ":app",

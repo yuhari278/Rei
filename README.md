@@ -1,27 +1,22 @@
-# Tunebox
+# Rei
 
 An Android app for YouTube Music. Built with Kotlin, Jetpack Compose and Media3. Inspired by [ytm-rs](https://github.com/grapedjuice/ytm-rs) and [Metrolist](https://github.com/metrolistgroup/metrolist).
 
 > Early version. It works, but expect rough edges.
 
-Plans and design: [ANDROID_PLAN.md](ANDROID_PLAN.md).
+Download the APK from [Releases](https://github.com/yuhari278/Rei/releases). Plans and design: [ANDROID_PLAN.md](ANDROID_PLAN.md).
 
 ## Features
 
-- **Home**: music picked for you. Hide what you don't want.
-- **Search**: songs and artists, with suggestions.
-- **Albums, playlists and artists**: play, shuffle, or see everything.
-- **Player**: plays in the background. Reorder the queue, shuffle, repeat.
-- **Radio**: similar songs keep playing after yours end.
-- **Song menu**: play next, add to queue, save to playlist, download, and more.
-- **Downloads**: save songs, albums and playlists. They play with no internet.
-- **History**: songs you played, from the clock icon in Library.
-- **Library**: your downloads, albums and playlists.
+- **Home, search, albums, playlists and artists**: find music and play it.
+- **Player**: plays in the background, with a queue you swipe up and reorder, shuffle, repeat and radio.
+- **Lyrics**, synced to the song when available.
+- **Downloads**: save songs, albums and playlists to play with no internet.
+- **Library**: your downloads, albums, playlists and history.
 - **Sign in** with Google to like songs and edit your playlists.
-- **Fast start**: songs you play are cached, and the next ones load ahead.
-- **Network drops**: playback waits and carries on when you're back online.
-- **Audio quality**: High, Normal or Low, for Wi-Fi and mobile data.
-- **Themes**: light, dark, or match the phone.
+- **Sound**: equalizer, speed, sleep timer and even volume between songs.
+- **Android Auto** and home-screen widgets.
+- **Themes**: light, dark, or match the phone. Works sideways too.
 
 ## Build
 
@@ -31,7 +26,7 @@ You need JDK 17+ (Android Studio's works) and the Android SDK (API 37). The app 
 ./gradlew assembleDebug test lintDebug
 ```
 
-CI runs the same check. The APK goes to `app/build/outputs/apk/debug/` and installs as `app.tunebox.debug`.
+CI runs the same check. The APK goes to `app/build/outputs/apk/debug/` and installs as `app.rei.debug`.
 
 ## Modules
 
@@ -49,8 +44,8 @@ CI runs the same check. The APK goes to `app/build/outputs/apk/debug/` and insta
 | `feature:collection` | Album and playlist pages |
 | `feature:artist` | Artist pages |
 | `feature:library` | Library, downloads and history |
-| `feature:nowplaying` | Player and queue |
-| `feature:settings` | Settings and sign-in |
+| `feature:nowplaying` | Player, queue and lyrics |
+| `feature:settings` | Settings, equalizer and sign-in |
 
 ## License
 

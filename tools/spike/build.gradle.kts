@@ -7,7 +7,7 @@ plugins {
 }
 
 application {
-    mainClass.set("app.tunebox.spike.SpikeKt")
+    mainClass.set("app.rei.spike.SpikeKt")
 }
 
 dependencies {

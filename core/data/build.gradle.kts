@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "app.tunebox.core.data"
+    namespace = "app.rei.core.data"
 }
 
 ksp {

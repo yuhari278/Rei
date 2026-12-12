@@ -16,13 +16,13 @@
 
         <!-- Album art for Android Auto, which loads browse artwork only from content URIs. -->
         <provider
-            android:name="app.tunebox.core.player.ArtworkProvider"
+            android:name="app.rei.core.player.ArtworkProvider"
             android:authorities="${applicationId}.artwork"
             android:exported="true" />
 
         <!-- MediaBrowserService too, so Android Auto and older controllers find it. -->
         <service
-            android:name="app.tunebox.core.player.PlaybackService"
+            android:name="app.rei.core.player.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -32,7 +32,7 @@
         </service>
 
         <service
-            android:name="app.tunebox.core.player.TuneboxDownloadService"
+            android:name="app.rei.core.player.ReiDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
     </application>

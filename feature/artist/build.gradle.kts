@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "app.tunebox.feature.artist"
+    namespace = "app.rei.feature.artist"
     buildFeatures { compose = true }
 }
 
