@@ -88,6 +88,16 @@ class StreamUrlCache(private val resolver: StreamResolver, private val loudness:
         return stream
     }
 
+    /** Drop [videoId]'s saved links (YouTube refused one), so the next [get] asks again. */
+    fun forget(videoId: String) {
+        cache.keys.removeIf { it.startsWith("$videoId@") }
+    }
+
+    /** Drop every saved link (the phone changed network). */
+    fun forgetAll() {
+        cache.clear()
+    }
+
     private fun ResolvedStream.isFresh(): Boolean {
         val expires = expiresAtMillis ?: return true
         return expires - System.currentTimeMillis() > MARGIN_MILLIS

@@ -122,7 +122,7 @@ class PlaybackService : MediaLibraryService() {
             spec.withUri(Uri.parse(streams.get(videoId).url))
         }
         // Range requests: googlevideo throttles open-ended ones to ~2x the audio bitrate.
-        val streaming = ChunkedDataSource.Factory(resolving)
+        val streaming = ChunkedDataSource.Factory(RelinkingDataSource.Factory(resolving, streams, http))
         // Songs are read through the disk cache, so a song played before (or downloaded
         // ahead) starts without touching the network. With the cache off, stream directly.
         val cached = CacheDataSource.Factory()

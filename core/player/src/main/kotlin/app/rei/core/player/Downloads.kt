@@ -82,7 +82,7 @@ class Downloads(
         CacheDataSource.Factory()
             .setCache(cache)
             .setCacheKeyFactory(keyFactory)
-            .setUpstreamDataSourceFactory(ChunkedDataSource.Factory(resolving))
+            .setUpstreamDataSourceFactory(ChunkedDataSource.Factory(RelinkingDataSource.Factory(resolving, streams, http)))
     }
 
     /** Playback of finished downloads: from [cache] only, never writing. */

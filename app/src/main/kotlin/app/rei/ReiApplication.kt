@@ -9,6 +9,7 @@ import coil3.request.crossfade
 import okhttp3.OkHttpClient
 import app.rei.core.data.AccountRepository
 import app.rei.core.innertube.VisitorData
+import app.rei.core.player.NetworkSwitches
 import app.rei.core.player.NowPlaying
 import app.rei.di.appModules
 import app.rei.widget.PlayerWidget
@@ -45,6 +46,8 @@ class ReiApplication : Application(), SingletonImageLoader.Factory {
             androidContext(this@ReiApplication)
             modules(appModules)
         }
+        // Song links only work on the network they were asked for on.
+        NetworkSwitches(this, get(), get()).watch()
         // The first song needs a visitor ID, which means loading music.youtube.com:
         // get it now, while the user is still searching, not when they tap play.
         val visitorData: VisitorData = get()
